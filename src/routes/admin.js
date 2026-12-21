@@ -9,6 +9,7 @@ import { createHeartbeat, writeStreamData } from '../server/stream.js';
 import { generateRequestBody } from '../utils/utils.js';
 import ipBlockManager from '../utils/ipBlockManager.js';
 import { loginLinkStore } from '../auth/login_link_store.js';
+import adminAuthStore, { validateNewAdminPassword } from '../auth/admin_auth_store.js';
 
 const router = express.Router();
 
@@ -35,6 +36,22 @@ function setAuthCookie(req, res, token) {
   });
 }
 
+function clearAuthCookie(req, res) {
+  res.clearCookie('authToken', {
+    ...COOKIE_OPTIONS,
+    secure: req.secure || process.env.NODE_ENV === 'production'
+  });
+}
+
+function extractAuthToken(req) {
+  let token = req.cookies?.authToken;
+  if (!token) {
+    const authHeader = req.headers.authorization;
+    token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  }
+  return token || null;
+}
+
 function getPublicBaseUrl(req) {
   const configuredBaseUrl = process.env.PUBLIC_BASE_URL?.trim();
   if (configuredBaseUrl) return configuredBaseUrl.replace(/\/+$/, '');
@@ -43,14 +60,24 @@ function getPublicBaseUrl(req) {
 
 // 从 Cookie 或 Header 获取 JWT Token 的中间件
 const cookieAuthMiddleware = (req, res, next) => {
-  // 优先从 Cookie 获取
-  let token = req.cookies?.authToken;
-
-  // 如果 Cookie 中没有，尝试从 Header 获取（兼容旧版本）
-  if (!token) {
-    const authHeader = req.headers.authorization;
-    token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  try {
+    if (adminAuthStore.needsInitialSetup()) {
+      if (req.cookies?.authToken) {
+        clearAuthCookie(req, res);
+      }
+      return res.status(401).json({
+        success: false,
+        error: 'Admin password not initialized',
+        message: '尚未设置登录密码，请先完成首次部署密码设置',
+        needsSetup: true
+      });
+    }
+  } catch (error) {
+    logger.error('读取管理员认证状态失败:', error.message);
+    return res.status(500).json({ success: false, message: '读取管理员认证状态失败' });
   }
+
+  const token = extractAuthToken(req);
 
   if (!token) {
     return res.status(401).json({ error: 'Token required' });
@@ -62,13 +89,80 @@ const cookieAuthMiddleware = (req, res, next) => {
     next();
   } catch (error) {
     // 清除无效的 Cookie
-    res.clearCookie('authToken', {
-      ...COOKIE_OPTIONS,
-      secure: req.secure || process.env.NODE_ENV === 'production'
-    });
+    clearAuthCookie(req, res);
     return res.status(401).json({ error: 'Invalid token' });
   }
 };
+
+// 查询管理后台初始化与登录状态
+router.get('/auth-status', (req, res) => {
+  try {
+    const needsSetup = adminAuthStore.needsInitialSetup();
+    if (needsSetup) {
+      return res.json({ success: true, needsSetup: true, authenticated: false });
+    }
+
+    const token = extractAuthToken(req);
+    if (!token) {
+      return res.json({ success: true, needsSetup: false, authenticated: false });
+    }
+
+    try {
+      verifyToken(token);
+      return res.json({ success: true, needsSetup: false, authenticated: true });
+    } catch {
+      if (req.cookies?.authToken) {
+        clearAuthCookie(req, res);
+      }
+      return res.json({ success: true, needsSetup: false, authenticated: false });
+    }
+  } catch (error) {
+    logger.error('获取认证状态失败:', error.message);
+    return res.status(500).json({ success: false, message: '读取管理员认证状态失败' });
+  }
+});
+
+// 首次部署设置管理员登录密码（仅未配置密码时可用，完成后直接登录）
+router.post('/setup-password', (req, res) => {
+  const clientIP = getClientIP(req);
+  const blockStatus = ipBlockManager.check(clientIP);
+  if (blockStatus.blocked) {
+    if (blockStatus.reason === 'permanent') {
+      return res.status(403).json({ success: false, message: '您的IP已被永久封禁' });
+    }
+    const remainingMinutes = Math.ceil((blockStatus.expiresAt - Date.now()) / 60000);
+    return res.status(429).json({
+      success: false,
+      message: `请求过于频繁，请 ${remainingMinutes} 分钟后重试`,
+      retryAfter: remainingMinutes * 60
+    });
+  }
+
+  try {
+    if (!adminAuthStore.needsInitialSetup()) {
+      return res.status(409).json({ success: false, message: '登录密码已设置，无法重复初始化' });
+    }
+
+    const { password, confirmPassword } = req.body || {};
+    const validation = validateNewAdminPassword(password, confirmPassword);
+    if (!validation.valid) {
+      return res.status(400).json({ success: false, message: validation.message });
+    }
+
+    adminAuthStore.setupInitialPassword(password);
+    const token = generateToken({ username: config.admin.username, role: 'admin' });
+    setAuthCookie(req, res, token);
+
+    logger.info(`管理员已完成首次登录密码设置 IP: ${clientIP}`);
+    return res.json({ success: true, message: '登录密码设置成功', token });
+  } catch (error) {
+    if (error?.code === 'ALREADY_CONFIGURED') {
+      return res.status(409).json({ success: false, message: '登录密码已设置，无法重复初始化' });
+    }
+    logger.error('设置初始登录密码失败:', error.message);
+    return res.status(500).json({ success: false, message: '保存登录密码失败，请检查数据目录权限' });
+  }
+});
 
 // 跨设备授权链接落地页。GET 阶段只展示页面，不消费链接，避免预览/扫描器提前使用。
 router.get('/auth-link', (req, res) => {
@@ -161,6 +255,19 @@ router.post('/auth-link', cookieAuthMiddleware, (req, res) => {
 
 // 消费一次性授权链接并建立普通管理员 Cookie。
 router.post('/auth-link/consume', (req, res) => {
+  try {
+    if (adminAuthStore.needsInitialSetup()) {
+      return res.status(403).json({
+        success: false,
+        needsSetup: true,
+        message: '尚未设置登录密码，请先完成首次部署密码设置'
+      });
+    }
+  } catch (error) {
+    logger.error('读取管理员认证状态失败:', error.message);
+    return res.status(500).json({ success: false, message: '读取管理员认证状态失败' });
+  }
+
   const token = req.body?.token;
   const entry = loginLinkStore.consume(token);
   if (!entry) {
@@ -200,6 +307,19 @@ router.post('/login', async (req, res) => {
     });
   }
 
+  try {
+    if (adminAuthStore.needsInitialSetup()) {
+      return res.status(403).json({
+        success: false,
+        needsSetup: true,
+        message: '尚未设置登录密码，请先完成首次部署密码设置'
+      });
+    }
+  } catch (error) {
+    logger.error('读取管理员认证状态失败:', error.message);
+    return res.status(500).json({ success: false, message: '读取管理员认证状态失败' });
+  }
+
   const { username, password } = req.body || {};
 
   // 验证输入
@@ -213,35 +333,37 @@ router.post('/login', async (req, res) => {
   }
 
   // 管理后台采用密码登录；保留可选 username 校验以兼容旧版客户端请求。
-  if ((!username || username === config.admin.username) && password === config.admin.password) {
-    const token = generateToken({ username: config.admin.username, role: 'admin' });
+  try {
+    if ((!username || username === config.admin.username) && adminAuthStore.verifyPassword(password)) {
+      const token = generateToken({ username: config.admin.username, role: 'admin' });
 
-    // 设置 HttpOnly Cookie
-    setAuthCookie(req, res, token);
+      // 设置 HttpOnly Cookie
+      setAuthCookie(req, res, token);
 
-    // 同时返回 token（兼容旧版本前端）
-    logger.info(`管理员登录成功 IP: ${clientIP}`);
-    res.json({ success: true, token });
-  } else {
-    // 使用统一的 IP 封禁管理器记录违规
-    await ipBlockManager.recordViolation(clientIP, 'admin_login_fail');
-    logger.warn(`管理员登录失败 IP: ${clientIP}`);
-    res.status(401).json({ success: false, message: '密码错误' });
+      // 同时返回 token（兼容旧版本前端）
+      logger.info(`管理员登录成功 IP: ${clientIP}`);
+      res.json({ success: true, token });
+    } else {
+      // 使用统一的 IP 封禁管理器记录违规
+      await ipBlockManager.recordViolation(clientIP, 'admin_login_fail');
+      logger.warn(`管理员登录失败 IP: ${clientIP}`);
+      res.status(401).json({ success: false, message: '密码错误' });
+    }
+  } catch (error) {
+    logger.error('校验管理员密码失败:', error.message);
+    res.status(500).json({ success: false, message: '密码校验失败，请检查服务端认证配置' });
   }
 });
 
 // 登出接口
 router.post('/logout', (req, res) => {
-  res.clearCookie('authToken', {
-    ...COOKIE_OPTIONS,
-    secure: req.secure || process.env.NODE_ENV === 'production'
-  });
+  clearAuthCookie(req, res);
   res.json({ success: true, message: '已登出' });
 });
 
 // 验证密码（用于敏感操作）
 function verifyPassword(password) {
-  return password === config.admin.password;
+  return adminAuthStore.verifyPassword(password);
 }
 
 // Token管理API - 需要JWT认证（使用 Cookie 优先）
@@ -404,11 +526,11 @@ router.post('/tokens', cookieAuthMiddleware, async (req, res) => {
 router.post('/tokens/delete-all', cookieAuthMiddleware, async (req, res) => {
   const { password } = req.body || {};
 
-  if (!password || !verifyPassword(password)) {
-    return res.status(403).json({ success: false, message: '密码验证失败' });
-  }
-
   try {
+    if (!password || !verifyPassword(password)) {
+      return res.status(403).json({ success: false, message: '密码验证失败' });
+    }
+
     const result = await tokenManager.deleteAllTokens();
     if (result.success) {
       logger.warn('管理员批量删除 Token 账号，共 ' + result.deletedCount + ' 个');

@@ -459,6 +459,25 @@ textarea:focus-visible {
     letter-spacing: 0.04em;
 }
 
+.login-form.setup-mode::before {
+    content: '首次部署 · 初始化';
+}
+
+.auth-subtitle {
+    margin: 0 0 20px;
+    color: var(--text-light);
+    font-size: 0.84rem;
+    line-height: 1.55;
+    text-align: center;
+}
+
+.auth-hint {
+    margin: -4px 0 12px;
+    color: var(--text-light);
+    font-size: 0.78rem;
+    line-height: 1.5;
+}
+
 input, select, textarea {
     min-height: 42px;
     border: 1px solid var(--border);

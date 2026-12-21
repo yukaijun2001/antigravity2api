@@ -30,10 +30,9 @@ RUN chmod +x /app/antigravity && \
 # 创建数据和图片目录，以及带默认配置的 .env 文件
 RUN mkdir -p /app/data /app/public/images && \
     echo "# 敏感配置（只在 .env 中配置）" > /app/.env && \
-    echo "# 如果不配置以下三项，系统会自动生成随机凭据并在启动时显示" >> /app/.env && \
-    echo "# API_KEY=your-api-key" >> /app/.env && \
-    echo "# ADMIN_USERNAME=your-username" >> /app/.env && \
+    echo "# 管理后台登录密码：留空时将在首次访问管理页面引导设置并持久化保存到 data/admin_auth.json" >> /app/.env && \
     echo "# ADMIN_PASSWORD=your-password" >> /app/.env && \
+    echo "# JWT 密钥：留空时自动生成并持久化保存到 data/admin_auth.json" >> /app/.env && \
     echo "# JWT_SECRET=your-jwt-secret" >> /app/.env && \
     echo "" >> /app/.env && \
     echo "# 可选配置" >> /app/.env && \

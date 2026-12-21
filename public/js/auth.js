@@ -20,12 +20,43 @@ const authFetch = async (url, options = {}) => {
         credentials: 'include'
     });
     if (response.status === 401) {
-        silentLogout();
-        showToast('登录已过期，请重新登录', 'warning');
+        const payload = await response.clone().json().catch(() => ({}));
+        if (payload && payload.needsSetup) {
+            silentLogout('setup');
+            showToast(payload.message || '尚未设置登录密码，请先完成首次部署密码设置', 'warning');
+        } else {
+            silentLogout('login');
+            showToast('登录已过期，请重新登录', 'warning');
+        }
         throw new Error('Unauthorized');
     }
     return response;
 };
+
+function setAuthFormMode(mode = 'login') {
+    const isSetup = mode === 'setup';
+    const loginCard = document.getElementById('loginForm');
+    const authTitle = document.getElementById('authTitle');
+    const authSubtitle = document.getElementById('authSubtitle');
+    const loginForm = document.getElementById('login');
+    const setupForm = document.getElementById('setupPasswordForm');
+
+    if (loginCard) loginCard.classList.toggle('setup-mode', isSetup);
+    if (authTitle) authTitle.textContent = isSetup ? '设置登录密码' : 'Token 管理';
+    if (authSubtitle) authSubtitle.classList.toggle('hidden', !isSetup);
+    if (loginForm) loginForm.classList.toggle('hidden', isSetup);
+    if (setupForm) setupForm.classList.toggle('hidden', !isSetup);
+
+    const passwordInput = document.getElementById('password');
+    const setupPasswordInput = document.getElementById('setupPassword');
+    const setupConfirmInput = document.getElementById('setupConfirmPassword');
+    if (isSetup) {
+        if (passwordInput) passwordInput.value = '';
+    } else {
+        if (setupPasswordInput) setupPasswordInput.value = '';
+        if (setupConfirmInput) setupConfirmInput.value = '';
+    }
+}
 
 function showMainContent() {
     isLoggedIn = true;
@@ -34,11 +65,12 @@ function showMainContent() {
     document.getElementById('mainContent').classList.remove('hidden');
 }
 
-function silentLogout() {
+function silentLogout(mode = 'login') {
     isLoggedIn = false;
     closeTokenTestModal();
     // 清除旧版本的 localStorage token（如果存在）
     localStorage.removeItem('authToken');
+    setAuthFormMode(mode);
     document.documentElement.classList.remove('logged-in');
     document.getElementById('loginForm').classList.remove('hidden');
     document.getElementById('mainContent').classList.add('hidden');
@@ -250,14 +282,27 @@ async function processOAuthCallbackModal() {
     }
 }
 
-// 检查登录状态（通过尝试访问需要认证的接口）
-async function checkLoginStatus() {
+// 查询管理后台初始化与登录状态
+async function getAuthStatus() {
     try {
-        const response = await fetch('/admin/tokens', {
+        const response = await fetch('/admin/auth-status', {
             credentials: 'include'
         });
-        return response.status === 200;
+        if (!response.ok) {
+            return { needsSetup: false, authenticated: false };
+        }
+        const data = await response.json().catch(() => ({}));
+        return {
+            needsSetup: Boolean(data.needsSetup),
+            authenticated: Boolean(data.authenticated)
+        };
     } catch (e) {
-        return false;
+        return { needsSetup: false, authenticated: false };
     }
+}
+
+// 兼容旧调用：检查是否已登录
+async function checkLoginStatus() {
+    const status = await getAuthStatus();
+    return status.authenticated;
 }

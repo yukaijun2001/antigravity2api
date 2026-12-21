@@ -112,15 +112,28 @@
     </div>
 
     <div class="container">
-        <!-- 登录表单 -->
+        <!-- 登录 / 首次部署设置密码表单 -->
         <div id="loginForm" class="login-form">
-            <h2>Token 管理</h2>
+            <h2 id="authTitle">Token 管理</h2>
+            <p id="authSubtitle" class="auth-subtitle hidden">首次部署请先设置管理后台登录密码，设置后自动保存并登录。</p>
             <form id="login">
                 <div class="form-group">
-                    <label><span class="ui-icon" data-icon="key" aria-hidden="true"></span> 密码</label>
-                    <input type="password" id="password" required autocomplete="current-password">
+                    <label for="password"><span class="ui-icon" data-icon="key" aria-hidden="true"></span> 密码</label>
+                    <input type="password" id="password" required autocomplete="current-password" placeholder="请输入登录密码">
                 </div>
                 <button type="submit">登录</button>
+            </form>
+            <form id="setupPasswordForm" class="hidden">
+                <div class="form-group">
+                    <label for="setupPassword"><span class="ui-icon" data-icon="lock" aria-hidden="true"></span> 设置登录密码</label>
+                    <input type="password" id="setupPassword" required minlength="6" maxlength="100" autocomplete="new-password" placeholder="请输入至少 6 位登录密码">
+                </div>
+                <div class="form-group">
+                    <label for="setupConfirmPassword"><span class="ui-icon" data-icon="shield" aria-hidden="true"></span> 确认登录密码</label>
+                    <input type="password" id="setupConfirmPassword" required minlength="6" maxlength="100" autocomplete="new-password" placeholder="请再次输入登录密码">
+                </div>
+                <p class="auth-hint">密码长度 6–100 位，将以加密哈希持久化保存，重启后继续生效。</p>
+                <button type="submit">设置密码并登录</button>
             </form>
         </div>
 

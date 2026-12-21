@@ -5,6 +5,7 @@ import log from '../utils/logger.js';
 import { deepMerge } from '../utils/deepMerge.js';
 import { getConfigPaths } from '../utils/paths.js';
 import { parseEnvFile } from '../utils/envParser.js';
+import adminAuthStore from '../auth/admin_auth_store.js';
 import {
   DEFAULT_SERVER_PORT,
   DEFAULT_SERVER_HOST,
@@ -19,8 +20,6 @@ import {
   MEMORY_CLEANUP_INTERVAL
 } from '../constants/index.js';
 
-// 生成随机凭据的缓存
-let generatedCredentials = null;
 // 生成的 API_KEY 缓存
 let generatedApiKey = null;
 
@@ -43,74 +42,40 @@ function getApiKey() {
   return generatedApiKey;
 }
 
-// 是否已显示过凭据提示
-let credentialsDisplayed = false;
+// 是否已显示过认证状态提示
+let authNoticeDisplayed = false;
 
 /**
- * 生成或获取管理员凭据
- * 如果用户未配置，自动生成随机凭据
+ * 获取管理员基础配置（密码由 adminAuthStore 统一校验与持久化）
  */
 function getAdminCredentials() {
-  const username = process.env.ADMIN_USERNAME;
-  const password = process.env.ADMIN_PASSWORD;
-  const jwtSecret = process.env.JWT_SECRET;
-
-  // 如果全部配置了，直接返回
-  if (username && password && jwtSecret) {
-    return { username, password, jwtSecret };
-  }
-
-  // 生成随机凭据（只生成一次）
-  if (!generatedCredentials) {
-    generatedCredentials = {
-      username: username || crypto.randomBytes(8).toString('hex'),
-      password: password || crypto.randomBytes(16).toString('base64').replace(/[+/=]/g, ''),
-      jwtSecret: jwtSecret || crypto.randomBytes(32).toString('hex')
-    };
-  }
-
-  return generatedCredentials;
+  return {
+    username: process.env.ADMIN_USERNAME || 'admin',
+    jwtSecret: adminAuthStore.getJwtSecret()
+  };
 }
 
 /**
- * 显示生成的凭据提示（只显示一次）
+ * 显示管理后台认证配置状态（只显示一次）
  */
-function displayGeneratedCredentials() {
-  if (credentialsDisplayed) return;
-  credentialsDisplayed = true;
+function displayAdminAuthNotice() {
+  if (authNoticeDisplayed) return;
+  authNoticeDisplayed = true;
 
-  const username = process.env.ADMIN_USERNAME;
-  const password = process.env.ADMIN_PASSWORD;
-  const apiKey = process.env.API_KEY;
-  const jwtSecret = process.env.JWT_SECRET;
-
-  const needsUsername = !username;
-  const needsPassword = !password;
-  const needsApiKey = !apiKey;
-  const needsJwtSecret = !jwtSecret;
-
-  // 如果有任何凭据需要生成，显示提示
-  if (needsUsername || needsPassword || needsApiKey) {
-    const credentials = getAdminCredentials();
-    log.warn('═══════════════════════════════════════════════════════════');
-    log.warn('⚠️  未配置完整凭据，已自动生成随机凭据：');
-    if (needsUsername) {
-      log.warn(`    用户名: ${credentials.username}`);
+  try {
+    const source = adminAuthStore.getPasswordSource();
+    if (source === 'none') {
+      log.info('═══════════════════════════════════════════════════════════');
+      log.info('首次部署尚未设置管理后台登录密码');
+      log.info('请访问管理后台页面完成初始密码设置，或在 .env / 环境变量中配置 ADMIN_PASSWORD');
+      log.info('═══════════════════════════════════════════════════════════');
+    } else if (source === 'env') {
+      log.info('✓ 已使用环境变量 ADMIN_PASSWORD 作为管理后台登录密码');
+    } else {
+      log.info('✓ 已加载持久化的管理后台登录密码');
     }
-    if (needsPassword) {
-      log.warn(`    密码:   ${credentials.password}`);
-    }
-    if (needsApiKey) {
-      log.warn(`    API密钥: ${getApiKey()}`);
-    }
-    log.warn('═══════════════════════════════════════════════════════════');
-    log.warn('⚠️  重启后凭据将重新生成！建议在 .env 文件中配置：');
-    if (needsUsername) log.warn('    ADMIN_USERNAME=你的用户名');
-    if (needsPassword) log.warn('    ADMIN_PASSWORD=你的密码');
-    if (needsApiKey) log.warn('    API_KEY=你的密钥');
-    log.warn('═══════════════════════════════════════════════════════════');
-  } else if (needsJwtSecret) {
-    log.warn('⚠️ 未配置 JWT_SECRET，已生成随机密钥（重启后登录会话将失效）');
+  } catch (error) {
+    log.error(`检查管理后台登录密码状态失败: ${error.message}`);
   }
 }
 
@@ -130,10 +95,9 @@ You are Antigravity, a powerful agentic AI coding assistant designed by the Goog
 // 确保 .env 存在
 if (!fs.existsSync(envPath)) {
   const defaultEnvContent = `# 敏感配置（只在 .env 中配置）
-# 如果不配置以下三项，系统会自动生成随机凭据并在启动时显示
-# API_KEY=your-api-key
-# ADMIN_USERNAME=your-username
+# 管理后台登录密码：留空时将在首次访问管理页面引导设置并持久化保存到 data/admin_auth.json
 # ADMIN_PASSWORD=your-password
+# JWT 密钥：留空时自动生成并持久化保存到 data/admin_auth.json
 # JWT_SECRET=your-jwt-secret
 
 # 可选配置
@@ -542,8 +506,8 @@ export async function checkAndUpdateVersion() {
   }
 }
 
-// 显示生成的凭据提示
-displayGeneratedCredentials();
+// 显示管理后台认证状态提示
+displayAdminAuthNotice();
 
 log.info('✓ 配置加载成功');
 
