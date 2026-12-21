@@ -469,6 +469,7 @@ textarea:focus-visible {
     font-size: 0.84rem;
     line-height: 1.55;
     text-align: center;
+    text-wrap: balance;
 }
 
 .auth-hint {
@@ -476,6 +477,15 @@ textarea:focus-visible {
     color: var(--text-light);
     font-size: 0.78rem;
     line-height: 1.5;
+    text-wrap: pretty;
+}
+
+.btn-icon {
+    color: var(--text-light);
+}
+
+.btn-icon:hover:not(:disabled) {
+    color: #ffffff;
 }
 
 input, select, textarea {

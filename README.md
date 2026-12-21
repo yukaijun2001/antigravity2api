@@ -2,6 +2,18 @@
 
 将 Google Antigravity API 转换为 OpenAI 兼容格式的代理服务，支持流式响应、工具调用和多账号管理。
 
+## 界面预览
+
+> 以下样板图使用示例数据截取自当前管理后台界面。
+
+| Refresh Token 管理主界面 | 账号模型流式测试 |
+| :---: | :---: |
+| ![Refresh Token 管理主界面](docs/screenshots/dashboard.png) | ![账号模型流式测试](docs/screenshots/model-test.png) |
+
+| 首次部署设置登录密码 | 管理员密码登录 |
+| :---: | :---: |
+| ![首次部署设置登录密码](docs/screenshots/setup-password.png) | ![管理员密码登录](docs/screenshots/login.png) |
+
 ## 🌟 Star History
 
 [![Star History Chart](https://api.star-history.com/svg?repos=liuw1535/antigravity2api-nodejs&type=Date)](https://www.star-history.com/#liuw1535/antigravity2api-nodejs&Date)
@@ -507,10 +519,12 @@ ghcr.io/liuw1535/antigravity2api-nodejs
 
 ### 界面预览
 
-- **Token 管理页面**：卡片式展示所有 Token，支持快速操作
-- **设置页面**：分类展示所有配置项，支持在线编辑
-- **响应式设计**：支持桌面和移动设备访问
-- **字体优化**：采用 MiSans + Ubuntu Mono 字体，增强可读性
+完整界面样板图见上方 [界面预览](#界面预览)：
+
+- **首次部署初始化**：首次启动未配置密码时直接引导设置登录密码并持久化保存
+- **密码登录与跨设备授权**：支持仅密码登录及一次性跨设备授权链接
+- **Refresh Token 管理页面**：卡片式展示账号状态、订阅等级与凭证，支持 OAuth 获取、一键复制 RT、敏感信息显示/隐藏、单删与全部清理
+- **账号模型流式测试**：弹窗选择该账号可用模型并实时查看流式回复
 
 ## API 使用
 
