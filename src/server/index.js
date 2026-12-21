@@ -4,6 +4,7 @@
  */
 
 import express from 'express';
+import http from 'http';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import path from 'path';
@@ -17,6 +18,7 @@ import { errorHandler } from '../utils/errors.js';
 import { clearChunkPool } from './stream.js';
 import ipBlockManager from '../utils/ipBlockManager.js';
 import oauthCallbackStore from '../auth/oauth_callback_store.js';
+import { buildOAuthRelayScript, normalizeRelayOrigin } from '../auth/oauth_relay_script.js';
 
 // 路由模块
 import adminRouter from '../routes/admin.js';
@@ -58,7 +60,13 @@ app.use(express.json({ limit: config.security.maxRequestSize }));
 
 // 静态文件服务
 app.use('/images', express.static(path.join(publicDir, 'images')));
-app.use(express.static(publicDir));
+app.use(express.static(publicDir, {
+  setHeaders(res, filePath) {
+    if (/\.(html|js|css)$/i.test(filePath)) {
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    }
+  }
+}));
 
 // ==================== 请求日志中间件 ====================
 app.use((req, res, next) => {
@@ -156,7 +164,7 @@ function renderOAuthCallbackPage({ ok, title, message, state = '' }) {
       if (closeBtn) {
         closeBtn.addEventListener('click', () => window.close());
       }
-      if (${ok ? 'true' : 'false'} && window.opener && !window.opener.closed) {
+      if (${ok ? 'true' : 'false'}) {
         window.setTimeout(() => {
           try { window.close(); } catch {}
         }, 1200);
@@ -166,6 +174,58 @@ function renderOAuthCallbackPage({ ok, title, message, state = '' }) {
 </body>
 </html>`;
 }
+
+function setRelayProbeHeaders(res) {
+  res.set({
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Allow-Headers': '*',
+    'Access-Control-Allow-Private-Network': 'true',
+    'Cache-Control': 'no-store'
+  });
+}
+
+// 本机直连 / SSH 端口转发可达性探测端点
+app.options('/oauth-relay/ping', (req, res) => {
+  setRelayProbeHeaders(res);
+  res.status(204).end();
+});
+
+app.get('/oauth-relay/ping', (req, res) => {
+  setRelayProbeHeaders(res);
+  res.json({
+    ok: true,
+    mode: 'server',
+    port: config.server.port
+  });
+});
+
+// 提供零依赖本机回调中继脚本（供远程部署场景一键 curl | node 或 irm | node 启动）
+app.get('/oauth-relay.js', (req, res) => {
+  const configuredBase = process.env.PUBLIC_BASE_URL?.trim();
+  const fallbackBase = `${req.protocol}://${req.get('host')}`;
+  const targetOrigin = normalizeRelayOrigin(configuredBase || fallbackBase);
+
+  if (!targetOrigin) {
+    return res.status(400).type('text/plain').send('// Invalid target origin\n');
+  }
+
+  let port = Number(config.server.port);
+  if (typeof req.query.port === 'string' && req.query.port.trim() !== '') {
+    const parsedPort = Number(req.query.port.trim());
+    if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+      return res.status(400).type('text/plain').send('// Invalid port\n');
+    }
+    port = parsedPort;
+  }
+
+  const script = buildOAuthRelayScript({ targetOrigin, port });
+  res.set({
+    'Cache-Control': 'no-store',
+    'Content-Type': 'application/javascript; charset=utf-8'
+  });
+  res.send(script);
+});
 
 // Google OAuth 本地回调接收端点：捕获 localhost 回调链接并通知管理页面自动回填
 app.get('/oauth-callback', (req, res) => {
@@ -219,7 +279,7 @@ app.get('/oauth-callback', (req, res) => {
     }));
   }
 
-  logger.info(`已捕获本地 OAuth 回调 (localhost:${completed.port})，等待前端自动回填`);
+  logger.info(`已捕获本地 OAuth 回调 (${completed.host || 'localhost'}:${completed.port})，等待前端自动回填`);
   return res.status(200).type('html').send(renderOAuthCallbackPage({
     ok: true,
     title: '已自动回填回调链接',
@@ -257,8 +317,26 @@ app.use((req, res, next) => {
 app.use(errorHandler);
 
 // ==================== 服务器启动 ====================
+let ipv6LoopbackServer = null;
 const server = app.listen(config.server.port, config.server.host, () => {
   logger.info(`服务器已启动: ${config.server.host}:${config.server.port}`);
+
+  // 当监听 IPv4（0.0.0.0 或 127.0.0.1）时，额外尽力监听 IPv6 ::1，避免 localhost 解析到 ::1 时回调连接被拒
+  if (config.server.host === '0.0.0.0' || config.server.host === '127.0.0.1') {
+    try {
+      const companion = http.createServer(app);
+      companion.on('error', () => {
+        if (ipv6LoopbackServer === companion) {
+          ipv6LoopbackServer = null;
+        }
+      });
+      companion.listen({ host: '::1', port: config.server.port, ipv6Only: true }, () => {
+        ipv6LoopbackServer = companion;
+      });
+    } catch {
+      ipv6LoopbackServer = null;
+    }
+  }
 
   // 启动时检查版本更新
   checkAndUpdateVersion();
@@ -303,6 +381,15 @@ const shutdown = () => {
   // 刷新本地日志缓冲
   logWsServer.close();
   logger.info('已刷新本地日志缓冲');
+
+  if (ipv6LoopbackServer) {
+    try {
+      ipv6LoopbackServer.close();
+    } catch {
+      // ignore
+    }
+    ipv6LoopbackServer = null;
+  }
 
   server.close(() => {
     logger.info('服务器已关闭');

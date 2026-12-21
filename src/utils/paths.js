@@ -91,6 +91,25 @@ export function getPublicDir() {
 }
 
 /**
+ * 获取 OAuth 浏览器自动回填扩展目录
+ * @returns {string} extensions/oauth-autofill 目录路径
+ */
+export function getOAuthExtensionDir() {
+  if (isPkg) {
+    const exeDir = path.dirname(process.execPath);
+    const exeExtDir = path.join(exeDir, 'extensions', 'oauth-autofill');
+    if (fs.existsSync(exeExtDir)) {
+      return exeExtDir;
+    }
+    const cwdExtDir = path.join(process.cwd(), 'extensions', 'oauth-autofill');
+    if (fs.existsSync(cwdExtDir)) {
+      return cwdExtDir;
+    }
+  }
+  return path.join(__dirname, '../../extensions/oauth-autofill');
+}
+
+/**
  * 获取图片存储目录
  * @returns {string} 图片目录路径
  */

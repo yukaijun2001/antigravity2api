@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Antigravity OAuth 自动回填助手",
+  "version": "1.0.0",
+  "description": "自动捕获地址栏中的 Google OAuth localhost 回调链接并回填到 Antigravity Token 管理后台（支持远程部署与本地部署）",
+  "permissions": [
+    "tabs",
+    "webNavigation",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}

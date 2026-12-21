@@ -376,6 +376,10 @@ function isLoopbackHost() {
     return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
 }
 
+function detectLocalCallbackHost() {
+    return window.location.hostname === '127.0.0.1' ? '127.0.0.1' : 'localhost';
+}
+
 function detectLocalCallbackPort() {
     if (window.location.protocol === 'http:') {
         if (window.location.port) {
@@ -390,11 +394,210 @@ function detectLocalCallbackPort() {
     return undefined;
 }
 
+async function copyTextWithFallback(text) {
+    if (navigator.clipboard?.writeText) {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch {
+            // fallback to execCommand below
+        }
+    }
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    textarea.remove();
+    if (!ok) throw new Error('copy failed');
+    return true;
+}
+
+function isWindowsClient() {
+    const ua = navigator.userAgent || '';
+    const platform = navigator.platform || '';
+    return /Win/i.test(platform) || /Windows/i.test(ua);
+}
+
+function buildRelayCommand(ctx, mode = 'unix') {
+    const port = ctx?.session?.port || detectLocalCallbackPort() || 10004;
+    const origin = (ctx?.session?.publicBaseUrl || window.location.origin).replace(/\/+$/, '');
+    const relayUrl = `${origin}/oauth-relay.js?port=${port}`;
+    if (mode === 'windows') {
+        return `irm "${relayUrl}" | node`;
+    }
+    if (mode === 'ssh') {
+        const serverHost = window.location.hostname || 'YOUR_SERVER_IP';
+        return `ssh -N -L ${port}:127.0.0.1:${port} root@${serverHost}`;
+    }
+    return `curl -fsSL "${relayUrl}" | node`;
+}
+
+function notifyExtensionWatch(session) {
+    if (!session?.state) return;
+    try {
+        window.postMessage(
+            {
+                type: 'antigravity-oauth-ext-watch',
+                state: session.state,
+                host: session.host || 'localhost',
+                port: session.port
+            },
+            window.location.origin
+        );
+    } catch {
+        // ignore
+    }
+}
+
+function notifyExtensionUnwatch(state) {
+    if (!state) return;
+    try {
+        window.postMessage(
+            {
+                type: 'antigravity-oauth-ext-unwatch',
+                state
+            },
+            window.location.origin
+        );
+    } catch {
+        // ignore
+    }
+}
+
+function pingAutoFillExtension() {
+    try {
+        window.postMessage({ type: 'antigravity-oauth-ext-ping' }, window.location.origin);
+    } catch {
+        // ignore
+    }
+}
+
 function setOAuthCallbackStatus(message, state = 'pending') {
     const statusEl = activeOAuthModal?.modal?.querySelector('#oauthCallbackStatus');
     if (!statusEl) return;
     statusEl.textContent = message;
     statusEl.className = `oauth-callback-status is-${state}`;
+}
+
+function updateOAuthRemoteHelper(ctx = activeOAuthModal) {
+    if (!ctx?.modal) return;
+    const helperEl = ctx.modal.querySelector('#oauthRemoteHelper');
+    if (!helperEl) return;
+
+    const shouldShow = !isLoopbackHost() && !ctx.finished && !ctx.extensionAvailable && !ctx.relayConnected;
+    helperEl.classList.toggle('hidden', !shouldShow);
+
+    const cmdInput = helperEl.querySelector('#oauthRelayCommand');
+    if (cmdInput) {
+        cmdInput.value = buildRelayCommand(ctx, ctx.relayCmdMode);
+    }
+    helperEl.querySelectorAll('.oauth-relay-tab').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.mode === ctx.relayCmdMode);
+    });
+}
+
+function updateOAuthModalStatus(ctx = activeOAuthModal) {
+    if (!ctx || ctx !== activeOAuthModal || ctx.finished || !ctx.session) return;
+    const host = ctx.session.host || 'localhost';
+    const port = ctx.session.port;
+
+    if (isLoopbackHost()) {
+        setOAuthCallbackStatus(`◌ 正在监听 ${host}:${port} 回调，完成授权后将自动回填`, 'pending');
+    } else if (ctx.extensionAvailable) {
+        setOAuthCallbackStatus('✓ 浏览器自动回填助手已连接，授权完成后将自动回填地址栏链接', 'success');
+    } else if (ctx.relayConnected) {
+        setOAuthCallbackStatus(`✓ 已连接本机回调中继 (${host}:${port})，授权完成后将自动回填`, 'success');
+    } else {
+        setOAuthCallbackStatus(
+            `△ 远程部署提示：Google 只能回调你本机的 ${host}:${port}，启用下方插件或本机中继即可自动回填`,
+            'warning'
+        );
+    }
+
+    updateOAuthRemoteHelper(ctx);
+}
+
+async function probeLocalRelay(ctx = activeOAuthModal, { showFeedback = false } = {}) {
+    if (!ctx || ctx !== activeOAuthModal || ctx.finished || isLoopbackHost() || !ctx.session?.port) {
+        return false;
+    }
+    if (ctx.relayProbeInFlight) return ctx.relayConnected;
+    ctx.relayProbeInFlight = true;
+
+    const host = ctx.session.host || 'localhost';
+    const port = ctx.session.port;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 900) : null;
+
+    try {
+        const response = await fetch(`http://${host}:${port}/oauth-relay/ping`, {
+            method: 'GET',
+            mode: 'cors',
+            cache: 'no-store',
+            signal: controller?.signal
+        });
+        const data = await response.json().catch(() => ({}));
+        const connected = Boolean(response.ok && data && data.ok);
+        if (ctx === activeOAuthModal && !ctx.finished) {
+            ctx.relayConnected = connected;
+            updateOAuthModalStatus(ctx);
+            if (showFeedback) {
+                showToast(connected ? '已检测到本机回调中继，可以开始授权' : '未检测到本机中继，请确认终端命令已启动', connected ? 'success' : 'warning');
+            }
+        }
+        return connected;
+    } catch {
+        if (ctx === activeOAuthModal && !ctx.finished) {
+            ctx.relayConnected = false;
+            updateOAuthModalStatus(ctx);
+            if (showFeedback) {
+                showToast('未检测到本机中继（若为 HTTP 远程页受浏览器限制，启动中继后直接授权也会自动回填）', 'info');
+            }
+        }
+        return false;
+    } finally {
+        if (timer) clearTimeout(timer);
+        ctx.relayProbeInFlight = false;
+    }
+}
+
+function applyAutoFilledCallbackUrl(ctx, callbackUrl, sourceLabel = '') {
+    if (!ctx || ctx !== activeOAuthModal || ctx.finished) return;
+
+    ctx.finished = true;
+    stopOAuthSessionListeners(ctx);
+    if (ctx.session?.state) {
+        notifyExtensionUnwatch(ctx.session.state);
+    }
+
+    const input = ctx.modal.querySelector('#modalCallbackUrl');
+    if (input && callbackUrl) {
+        input.value = callbackUrl;
+        input.classList.add('oauth-callback-filled');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    updateOAuthRemoteHelper(ctx);
+    const suffix = sourceLabel ? `（${sourceLabel}）` : '';
+    setOAuthCallbackStatus(`✓ 已自动回填回调链接${suffix}，点击“提交”即可完成授权`, 'success');
+    showToast('已自动回填回调链接，请点击提交完成授权', 'success');
+    ctx.modal.querySelector('#modalOAuthSubmitBtn')?.focus();
+}
+
+function parseLoopbackCallbackUrl(rawUrl) {
+    try {
+        const url = new URL(rawUrl);
+        const validHosts = ['localhost', '127.0.0.1', '[::1]', '::1'];
+        if (url.protocol !== 'http:' || !validHosts.includes(url.hostname)) return null;
+        if (url.pathname !== '/oauth-callback') return null;
+        return url;
+    } catch {
+        return null;
+    }
 }
 
 function stopOAuthSessionListeners(ctx) {
@@ -431,8 +634,19 @@ function closeOAuthModal({ keepServerSession = false } = {}) {
     activeOAuthModal = null;
 
     stopOAuthSessionListeners(ctx);
+    if (ctx.extMessageHandler) {
+        window.removeEventListener('message', ctx.extMessageHandler);
+        ctx.extMessageHandler = null;
+    }
+    if (ctx.focusHandler) {
+        window.removeEventListener('focus', ctx.focusHandler);
+        ctx.focusHandler = null;
+    }
     if (ctx.keydownHandler) {
         document.removeEventListener('keydown', ctx.keydownHandler);
+    }
+    if (ctx.session?.state) {
+        notifyExtensionUnwatch(ctx.session.state);
     }
     if (!keepServerSession && ctx.session?.state && !ctx.finished) {
         cleanupRemoteOAuthSession(ctx.session.state);
@@ -458,6 +672,7 @@ async function pollOAuthSession(ctx = activeOAuthModal) {
         if (response.status === 404) {
             ctx.finished = true;
             stopOAuthSessionListeners(ctx);
+            if (ctx.session?.state) notifyExtensionUnwatch(ctx.session.state);
             setOAuthCallbackStatus('△ 自动回填监听已过期，重新点击“打开授权页面”可恢复', 'warning');
             return;
         }
@@ -467,26 +682,17 @@ async function pollOAuthSession(ctx = activeOAuthModal) {
             return;
         }
 
-        ctx.finished = true;
-        stopOAuthSessionListeners(ctx);
-
         if (data.error || !data.hasCode) {
+            ctx.finished = true;
+            stopOAuthSessionListeners(ctx);
+            if (ctx.session?.state) notifyExtensionUnwatch(ctx.session.state);
             const reason = data.errorDescription || data.error || '未获取到授权码';
             setOAuthCallbackStatus(`× 授权未完成：${reason}，请重新打开授权页面`, 'error');
             showToast(`授权未完成: ${reason}`, 'error');
             return;
         }
 
-        const input = ctx.modal.querySelector('#modalCallbackUrl');
-        if (input && data.callbackUrl) {
-            input.value = data.callbackUrl;
-            input.classList.add('oauth-callback-filled');
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-        }
-
-        setOAuthCallbackStatus('✓ 已自动回填 localhost 回调链接，点击“提交”即可完成授权', 'success');
-        showToast('已自动回填回调链接，请点击提交完成授权', 'success');
-        ctx.modal.querySelector('#modalOAuthSubmitBtn')?.focus();
+        applyAutoFilledCallbackUrl(ctx, data.callbackUrl, isLoopbackHost() ? '本地回调' : '本机中继');
     } catch (error) {
         if (error.message === 'Unauthorized') {
             return;
@@ -509,6 +715,7 @@ async function ensureOAuthSession({ forceNew = false } = {}) {
     }
 
     if (forceNew && ctx.session?.state && !ctx.finished) {
+        notifyExtensionUnwatch(ctx.session.state);
         cleanupRemoteOAuthSession(ctx.session.state);
     }
     stopOAuthSessionListeners(ctx);
@@ -517,7 +724,8 @@ async function ensureOAuthSession({ forceNew = false } = {}) {
     setOAuthCallbackStatus('◌ 正在初始化本地回调监听...', 'pending');
 
     const port = detectLocalCallbackPort();
-    const body = port !== undefined ? { port } : {};
+    const host = detectLocalCallbackHost();
+    const body = port !== undefined ? { port, host } : { host };
 
     const requestPromise = (async () => {
         const response = await authFetch('/admin/oauth/session', {
@@ -540,10 +748,11 @@ async function ensureOAuthSession({ forceNew = false } = {}) {
         ctx.session = data;
         ctx.finished = false;
 
-        const listenMsg = isLoopbackHost()
-            ? `◌ 正在监听 localhost:${data.port} 回调，完成授权后将自动回填`
-            : `◌ 已开启 localhost:${data.port} 回调监听（远程访问请手动粘贴回调 URL）`;
-        setOAuthCallbackStatus(listenMsg, 'pending');
+        notifyExtensionWatch(data);
+        updateOAuthModalStatus(ctx);
+        if (!isLoopbackHost() && !ctx.extensionAvailable) {
+            probeLocalRelay(ctx);
+        }
 
         const handleSignal = (payload) => {
             if (payload && payload.type === 'antigravity-oauth-callback-ready' && payload.state === data.state) {
@@ -612,27 +821,47 @@ async function copyOAuthUrl() {
     if (!session?.authUrl) return;
 
     try {
-        if (navigator.clipboard?.writeText) {
-            await navigator.clipboard.writeText(session.authUrl);
-        } else {
-            const textarea = document.createElement('textarea');
-            textarea.value = session.authUrl;
-            textarea.setAttribute('readonly', '');
-            textarea.style.position = 'fixed';
-            textarea.style.opacity = '0';
-            document.body.appendChild(textarea);
-            textarea.select();
-            if (!document.execCommand('copy')) throw new Error('copy failed');
-            textarea.remove();
-        }
+        await copyTextWithFallback(session.authUrl);
         showToast('授权链接已复制，在本地完成授权后将自动回填', 'success');
     } catch {
         showToast('复制失败', 'error');
     }
 }
 
+async function readCallbackFromClipboard() {
+    if (!activeOAuthModal || !navigator.clipboard?.readText) {
+        showToast('当前环境不支持读取剪贴板，请直接 Ctrl/Cmd+V 粘贴', 'warning');
+        return;
+    }
+    try {
+        const text = (await navigator.clipboard.readText()).trim();
+        if (!text) {
+            showToast('剪贴板为空', 'warning');
+            return;
+        }
+        const parsed = parseLoopbackCallbackUrl(text);
+        if (!parsed || !parsed.searchParams.get('code')) {
+            showToast('剪贴板中未检测到包含授权码的 localhost 回调链接', 'warning');
+            return;
+        }
+        const input = activeOAuthModal.modal.querySelector('#modalCallbackUrl');
+        if (input) {
+            input.value = text;
+            input.classList.add('oauth-callback-filled');
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            setOAuthCallbackStatus('✓ 已从剪贴板填入回调链接，点击“提交”即可完成授权', 'success');
+            activeOAuthModal.modal.querySelector('#modalOAuthSubmitBtn')?.focus();
+        }
+    } catch {
+        showToast('读取剪贴板被浏览器拒绝，请手动 Ctrl/Cmd+V 粘贴', 'warning');
+    }
+}
+
 function showOAuthModal() {
     closeOAuthModal();
+    const canReadClipboard = Boolean(window.isSecureContext && navigator.clipboard?.readText);
+    const defaultRelayMode = isWindowsClient() ? 'windows' : 'unix';
+
     const modal = document.createElement('div');
     modal.className = 'modal form-modal oauth-modal';
     modal.innerHTML = `
@@ -641,15 +870,42 @@ function showOAuthModal() {
             <div class="oauth-steps">
                 <p><strong>✎ 授权流程：</strong></p>
                 <p>1. 点击下方按钮打开 Google 授权页面</p>
-                <p>2. 完成授权后，本地 localhost 回调链接会自动回填到下方输入框</p>
-                <p>3. 确认回填链接后点击「提交」（远程部署也可手动复制粘贴）</p>
+                <p>2. 完成授权后，地址栏的 localhost 回调链接会自动回填到下方输入框</p>
+                <p>3. 确认回填链接后点击「提交」完成添加</p>
             </div>
             <div style="display: flex; gap: 8px; margin-bottom: 12px;">
                 <button type="button" onclick="openOAuthWindow()" class="btn btn-success" style="flex: 1;">◉ 打开授权页面</button>
                 <button type="button" onclick="copyOAuthUrl()" class="btn btn-info" style="flex: 1;">▧ 复制授权链接</button>
             </div>
             <div id="oauthCallbackStatus" class="oauth-callback-status is-pending" role="status">◌ 正在初始化本地回调监听...</div>
-            <input type="text" id="modalCallbackUrl" placeholder="授权完成后自动回填，或手动粘贴回调URL (http://localhost:xxxxx/oauth-callback?code=...)">
+            <div id="oauthRemoteHelper" class="oauth-remote-helper hidden">
+                <div class="oauth-remote-section">
+                    <div class="oauth-remote-header">
+                        <span class="oauth-remote-title">方式 1 · 浏览器自动回填插件（推荐，装一次永久生效）</span>
+                        <a href="/admin/oauth/extension.zip" download="antigravity-oauth-autofill.zip" class="btn btn-primary btn-sm">↓ 下载插件 (.zip)</a>
+                    </div>
+                    <div class="oauth-remote-desc">解压后打开 <code>chrome://extensions</code> → 开启开发者模式 → 加载已解压的扩展程序 → 刷新本页即可自动抓取地址栏 localhost 链接。</div>
+                </div>
+                <div class="oauth-remote-section">
+                    <div class="oauth-remote-header">
+                        <span class="oauth-remote-title">方式 2 · 本机终端中继（免装插件）</span>
+                        <div class="oauth-relay-tabs">
+                            <button type="button" class="oauth-relay-tab${defaultRelayMode === 'unix' ? ' active' : ''}" data-mode="unix">macOS/Linux</button>
+                            <button type="button" class="oauth-relay-tab${defaultRelayMode === 'windows' ? ' active' : ''}" data-mode="windows">Windows</button>
+                            <button type="button" class="oauth-relay-tab" data-mode="ssh">SSH 转发</button>
+                        </div>
+                    </div>
+                    <div class="oauth-relay-cmd-row">
+                        <input type="text" id="oauthRelayCommand" class="oauth-relay-cmd-input" readonly aria-label="本机回调中继命令">
+                        <button type="button" id="oauthRelayCopyBtn" class="btn btn-secondary btn-sm">复制</button>
+                        <button type="button" id="oauthRelayProbeBtn" class="btn btn-info btn-sm">检测</button>
+                    </div>
+                </div>
+            </div>
+            <div class="oauth-callback-input-row">
+                <input type="text" id="modalCallbackUrl" placeholder="授权完成后自动回填，或手动粘贴回调URL (http://localhost:xxxxx/oauth-callback?code=...)">
+                ${canReadClipboard ? '<button type="button" class="btn btn-secondary btn-sm oauth-paste-btn" onclick="readCallbackFromClipboard()" title="从剪贴板读取回调链接">读取剪贴板</button>' : ''}
+            </div>
             <div class="modal-actions">
                 <button type="button" class="btn btn-secondary" onclick="closeOAuthModal()">取消</button>
                 <button type="button" id="modalOAuthSubmitBtn" class="btn btn-success" onclick="processOAuthCallbackModal()">✓ 提交</button>
@@ -671,6 +927,12 @@ function showOAuthModal() {
             inputEl.classList.remove('oauth-callback-filled');
         }
     });
+    inputEl.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            processOAuthCallbackModal();
+        }
+    });
 
     activeOAuthModal = {
         modal,
@@ -679,15 +941,91 @@ function showOAuthModal() {
         pollTimer: null,
         pollingInFlight: false,
         messageHandler: null,
+        extMessageHandler: null,
+        focusHandler: null,
         broadcastChannel: null,
         keydownHandler,
+        extensionAvailable: false,
+        relayConnected: false,
+        relayProbeInFlight: false,
+        relayCmdMode: defaultRelayMode,
         finished: false
     };
+
+    const ctx = activeOAuthModal;
+
+    modal.querySelectorAll('.oauth-relay-tab').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            ctx.relayCmdMode = btn.dataset.mode || 'unix';
+            updateOAuthRemoteHelper(ctx);
+        });
+    });
+
+    modal.querySelector('#oauthRelayCopyBtn')?.addEventListener('click', async () => {
+        const cmd = buildRelayCommand(ctx, ctx.relayCmdMode);
+        try {
+            await copyTextWithFallback(cmd);
+            showToast('中继命令已复制，在本机终端运行后授权即可自动回填', 'success');
+        } catch {
+            showToast('复制失败，请手动复制命令', 'warning');
+        }
+    });
+
+    modal.querySelector('#oauthRelayProbeBtn')?.addEventListener('click', () => {
+        probeLocalRelay(ctx, { showFeedback: true });
+    });
+
+    ctx.extMessageHandler = (event) => {
+        if (event.source !== window || ctx !== activeOAuthModal) return;
+        const payload = event.data;
+        if (!payload || typeof payload !== 'object' || typeof payload.type !== 'string') return;
+
+        if (payload.type === 'antigravity-oauth-ext-pong') {
+            ctx.extensionAvailable = true;
+            if (ctx.session && !ctx.finished) {
+                notifyExtensionWatch(ctx.session);
+                updateOAuthModalStatus(ctx);
+            }
+            return;
+        }
+
+        if (payload.type === 'antigravity-oauth-ext-callback') {
+            if (ctx.finished || !ctx.session || payload.state !== ctx.session.state) return;
+            const parsed = parseLoopbackCallbackUrl(payload.callbackUrl);
+            if (!parsed) return;
+
+            const error = parsed.searchParams.get('error');
+            const errorDescription = parsed.searchParams.get('error_description');
+            const code = parsed.searchParams.get('code');
+            cleanupRemoteOAuthSession(ctx.session.state);
+
+            if (error || !code) {
+                ctx.finished = true;
+                stopOAuthSessionListeners(ctx);
+                notifyExtensionUnwatch(ctx.session.state);
+                const reason = errorDescription || error || '未获取到授权码';
+                setOAuthCallbackStatus(`× 授权未完成：${reason}，请重新打开授权页面`, 'error');
+                showToast(`授权未完成: ${reason}`, 'error');
+                return;
+            }
+
+            applyAutoFilledCallbackUrl(ctx, payload.callbackUrl, '浏览器插件');
+        }
+    };
+    window.addEventListener('message', ctx.extMessageHandler);
+
+    ctx.focusHandler = () => {
+        if (ctx === activeOAuthModal && !ctx.finished && !isLoopbackHost() && !ctx.extensionAvailable) {
+            probeLocalRelay(ctx);
+        }
+    };
+    window.addEventListener('focus', ctx.focusHandler);
 
     modal.onclick = (e) => {
         if (e.target === modal) closeOAuthModal();
     };
 
+    pingAutoFillExtension();
     ensureOAuthSession();
 }
 
@@ -706,6 +1044,7 @@ async function processOAuthCallbackModal() {
         const url = new URL(callbackUrl);
         const code = url.searchParams.get('code');
         const port = new URL(url.origin).port || (url.protocol === 'https:' ? 443 : 80);
+        const host = url.hostname === '127.0.0.1' ? '127.0.0.1' : 'localhost';
 
         if (!code) {
             hideLoading();
@@ -718,7 +1057,7 @@ async function processOAuthCallbackModal() {
             headers: {
                 'Content-Type': 'application/json'
             },
-            body: JSON.stringify({ code, port })
+            body: JSON.stringify({ code, port, host })
         });
 
         const result = await response.json();

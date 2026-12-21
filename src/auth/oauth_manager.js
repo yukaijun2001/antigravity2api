@@ -9,17 +9,23 @@ class OAuthManager {
 		this.state = crypto.randomUUID();
 	}
 
+	normalizeLoopbackHost(host = 'localhost') {
+		return host === '127.0.0.1' ? '127.0.0.1' : 'localhost';
+	}
+
 	/**
 	 * 生成授权URL
 	 * @param {number} port - 回调端口
 	 * @param {string} [state] - 自定义 OAuth state（默认使用实例 state）
+	 * @param {string} [callbackHost] - 回环主机（localhost 或 127.0.0.1）
 	 */
-	generateAuthUrl(port, state = `${this.state}_antigravity`) {
+	generateAuthUrl(port, state = `${this.state}_antigravity`, callbackHost = 'localhost') {
+		const host = this.normalizeLoopbackHost(callbackHost);
 		const params = new URLSearchParams({
 			access_type: 'offline',
 			client_id: OAUTH_CONFIG.CLIENT_ID,
 			prompt: 'consent',
-			redirect_uri: `http://localhost:${port}/oauth-callback`,
+			redirect_uri: `http://${host}:${port}/oauth-callback`,
 			response_type: 'code',
 			scope: OAUTH_SCOPES.join(' '),
 			state
@@ -31,13 +37,15 @@ class OAuthManager {
 	 * 交换授权码获取Token
 	 * @param {string} code - 授权码
 	 * @param {number} port - 回调端口
+	 * @param {string} [callbackHost] - 回环主机（localhost 或 127.0.0.1）
 	 */
-	async exchangeCodeForToken(code, port) {
+	async exchangeCodeForToken(code, port, callbackHost = 'localhost') {
+		const host = this.normalizeLoopbackHost(callbackHost);
 		const postData = new URLSearchParams({
 			code,
 			client_id: OAUTH_CONFIG.CLIENT_ID,
 			client_secret: OAUTH_CONFIG.CLIENT_SECRET,
-			redirect_uri: `http://localhost:${port}/oauth-callback`,
+			redirect_uri: `http://${host}:${port}/oauth-callback`,
 			grant_type: 'authorization_code'
 		});
 
@@ -97,10 +105,11 @@ class OAuthManager {
 	 * 完整的OAuth认证流程：交换Token -> 获取邮箱 -> 资格校验
 	 * @param {string} code - 授权码
 	 * @param {number} port - 回调端口
+	 * @param {string} [callbackHost] - 回环主机（localhost 或 127.0.0.1）
 	 */
-	async authenticate(code, port) {
+	async authenticate(code, port, callbackHost = 'localhost') {
 		// 1. 交换授权码获取Token
-		const tokenData = await this.exchangeCodeForToken(code, port);
+		const tokenData = await this.exchangeCodeForToken(code, port, callbackHost);
 
 		if (!tokenData.access_token) {
 			throw new Error('Token交换失败：未获取到access_token');

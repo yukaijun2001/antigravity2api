@@ -1,4 +1,6 @@
 import express from 'express';
+import fs from 'fs';
+import path from 'path';
 import { generateToken, verifyToken } from '../auth/jwt.js';
 import tokenManager from '../auth/token_manager.js';
 import oauthManager from '../auth/oauth_manager.js';
@@ -16,6 +18,8 @@ import {
 } from '../auth/login_link_store.js';
 import adminAuthStore, { validateNewAdminPassword } from '../auth/admin_auth_store.js';
 import oauthCallbackStore from '../auth/oauth_callback_store.js';
+import { getOAuthExtensionDir } from '../utils/paths.js';
+import { buildZipBuffer } from '../utils/zipBuilder.js';
 
 const router = express.Router();
 
@@ -608,7 +612,9 @@ router.delete('/tokens/:tokenId', cookieAuthMiddleware, async (req, res) => {
 // 创建 OAuth 回调监听会话（用于 localhost 回调自动回填）
 router.post('/oauth/session', cookieAuthMiddleware, (req, res) => {
   const rawPort = req.body?.port;
+  const rawHost = req.body?.host;
   let port = Number(config.server.port);
+  let host = 'localhost';
 
   if (rawPort !== undefined && rawPort !== null && rawPort !== '') {
     const parsedPort = Number(rawPort);
@@ -618,19 +624,57 @@ router.post('/oauth/session', cookieAuthMiddleware, (req, res) => {
     port = parsedPort;
   }
 
-  const redirectUri = `http://localhost:${port}/oauth-callback`;
-  const session = oauthCallbackStore.createSession({ port, redirectUri });
-  const authUrl = oauthManager.generateAuthUrl(port, session.state);
+  if (rawHost !== undefined && rawHost !== null && rawHost !== '') {
+    if (rawHost !== 'localhost' && rawHost !== '127.0.0.1') {
+      return res.status(400).json({ success: false, message: '回调主机仅支持 localhost 或 127.0.0.1' });
+    }
+    host = rawHost;
+  }
+
+  const redirectUri = `http://${host}:${port}/oauth-callback`;
+  const session = oauthCallbackStore.createSession({ host, port, redirectUri });
+  const authUrl = oauthManager.generateAuthUrl(port, session.state, host);
 
   res.json({
     success: true,
     state: session.state,
+    host,
     port,
     redirectUri,
     authUrl,
+    publicBaseUrl: getPublicBaseUrl(req),
     expiresIn: session.expiresIn,
     expiresAt: new Date(session.expiresAt).toISOString()
   });
+});
+
+// 一键下载浏览器自动回填扩展压缩包（支持远程部署自动捕获地址栏 localhost 回调链接）
+router.get('/oauth/extension.zip', cookieAuthMiddleware, (req, res) => {
+  try {
+    const extDir = getOAuthExtensionDir();
+    const fileNames = ['manifest.json', 'background.js', 'content.js', 'README.md'];
+    const entries = fileNames.map((fileName) => {
+      const fullPath = path.join(extDir, fileName);
+      const stat = fs.statSync(fullPath);
+      return {
+        name: `antigravity-oauth-autofill/${fileName}`,
+        data: fs.readFileSync(fullPath),
+        mtime: stat.mtime
+      };
+    });
+
+    const zipBuffer = buildZipBuffer(entries);
+    res.set({
+      'Content-Type': 'application/zip',
+      'Content-Disposition': 'attachment; filename="antigravity-oauth-autofill.zip"',
+      'Content-Length': String(zipBuffer.length),
+      'Cache-Control': 'no-store'
+    });
+    res.send(zipBuffer);
+  } catch (error) {
+    logger.error('打包 OAuth 自动回填浏览器插件失败:', error.message);
+    res.status(500).json({ success: false, message: '生成浏览器插件压缩包失败' });
+  }
 });
 
 // 查询 OAuth 回调状态并在捕获后返回完整 localhost 回调链接
@@ -649,6 +693,7 @@ router.get('/oauth/session/:state', cookieAuthMiddleware, (req, res) => {
     return res.json({
       success: true,
       status: 'pending',
+      host: session.host,
       port: session.port,
       redirectUri: session.redirectUri
     });
@@ -671,7 +716,7 @@ router.delete('/oauth/session/:state', cookieAuthMiddleware, (req, res) => {
 });
 
 router.post('/oauth/exchange', cookieAuthMiddleware, async (req, res) => {
-  const { code, port, mode } = req.body || {};
+  const { code, port, host, mode } = req.body || {};
   if (mode !== undefined && mode !== 'antigravity') {
     return res.status(400).json({ success: false, message: '仅支持 Antigravity OAuth 模式' });
   }
@@ -682,9 +727,16 @@ router.post('/oauth/exchange', cookieAuthMiddleware, async (req, res) => {
   if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
     return res.status(400).json({ success: false, message: 'port无效' });
   }
+  let callbackHost = 'localhost';
+  if (host !== undefined && host !== null && host !== '') {
+    if (host !== 'localhost' && host !== '127.0.0.1') {
+      return res.status(400).json({ success: false, message: 'host仅支持 localhost 或 127.0.0.1' });
+    }
+    callbackHost = host;
+  }
 
   try {
-    const account = await oauthManager.authenticate(code.trim(), parsedPort, 'antigravity');
+    const account = await oauthManager.authenticate(code.trim(), parsedPort, callbackHost);
     const message = account.hasQuota
       ? 'Token添加成功'
       : 'Token添加成功（该账号无资格，已自动使用随机ProjectId）';

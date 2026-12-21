@@ -437,6 +437,130 @@
     box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.14);
 }
 
+.oauth-callback-input-row {
+    display: flex;
+    align-items: stretch;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+}
+
+.oauth-modal .modal-content {
+    max-width: 560px;
+}
+
+.form-modal .oauth-callback-input-row input {
+    flex: 1;
+    min-width: 0;
+    margin-bottom: 0;
+}
+
+.oauth-paste-btn {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.oauth-remote-helper {
+    margin-bottom: 0.75rem;
+    padding: 0.75rem;
+    border-radius: 0.65rem;
+    border: 1px solid var(--border);
+    background: var(--surface-soft, rgba(148, 163, 184, 0.08));
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+}
+
+.oauth-remote-section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.oauth-remote-section + .oauth-remote-section {
+    padding-top: 0.65rem;
+    border-top: 1px dashed var(--border);
+}
+
+.oauth-remote-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.oauth-remote-header a.btn {
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+}
+
+.oauth-remote-title {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.oauth-remote-desc {
+    font-size: 0.74rem;
+    line-height: 1.5;
+    color: var(--text-light);
+}
+
+.oauth-remote-desc code {
+    font-family: 'Ubuntu Mono', monospace;
+    font-size: 0.72rem;
+    padding: 0.05rem 0.3rem;
+    border-radius: 0.25rem;
+    background: rgba(148, 163, 184, 0.16);
+}
+
+.oauth-relay-tabs {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    gap: 0.25rem;
+}
+
+.oauth-relay-tab {
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-light);
+    border-radius: 0.4rem;
+    padding: 0.18rem 0.45rem;
+    font-size: 0.7rem;
+    white-space: nowrap;
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.oauth-relay-tab.active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+}
+
+.oauth-relay-cmd-row {
+    display: flex;
+    align-items: stretch;
+    gap: 0.4rem;
+}
+
+.oauth-relay-cmd-row button {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.form-modal .oauth-relay-cmd-row .oauth-relay-cmd-input {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-family: 'Ubuntu Mono', monospace;
+    font-size: 0.72rem;
+}
+
 @media (prefers-color-scheme: dark) {
     .oauth-callback-status.is-success {
         color: #6ee7b7;

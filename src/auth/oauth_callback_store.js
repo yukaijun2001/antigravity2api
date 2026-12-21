@@ -14,15 +14,17 @@ export class OAuthCallbackStore {
     this.sessions = new Map();
   }
 
-  createSession({ port, redirectUri }) {
+  createSession({ host = 'localhost', port, redirectUri }) {
     this.prune();
 
     const state = crypto.randomBytes(24).toString('base64url');
     const now = Date.now();
     const expiresAt = now + this.ttlMs;
+    const normalizedHost = host === '127.0.0.1' ? '127.0.0.1' : 'localhost';
 
     const session = {
       state,
+      host: normalizedHost,
       port,
       redirectUri,
       status: 'pending',
@@ -45,6 +47,7 @@ export class OAuthCallbackStore {
 
     return {
       state,
+      host: normalizedHost,
       port,
       redirectUri,
       expiresAt,
@@ -62,7 +65,7 @@ export class OAuthCallbackStore {
     if (session.status !== 'received') {
       const normalizedSearch = search && search.startsWith('?') ? search : (search ? `?${search}` : '');
       session.status = 'received';
-      session.callbackUrl = `http://localhost:${session.port}/oauth-callback${normalizedSearch}`;
+      session.callbackUrl = `http://${session.host || 'localhost'}:${session.port}/oauth-callback${normalizedSearch}`;
       session.code = code || null;
       session.error = error || null;
       session.errorDescription = errorDescription || null;
