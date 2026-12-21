@@ -12,8 +12,9 @@ class OAuthManager {
 	/**
 	 * 生成授权URL
 	 * @param {number} port - 回调端口
+	 * @param {string} [state] - 自定义 OAuth state（默认使用实例 state）
 	 */
-	generateAuthUrl(port) {
+	generateAuthUrl(port, state = `${this.state}_antigravity`) {
 		const params = new URLSearchParams({
 			access_type: 'offline',
 			client_id: OAUTH_CONFIG.CLIENT_ID,
@@ -21,7 +22,7 @@ class OAuthManager {
 			redirect_uri: `http://localhost:${port}/oauth-callback`,
 			response_type: 'code',
 			scope: OAUTH_SCOPES.join(' '),
-			state: `${this.state}_antigravity`
+			state
 		});
 		return `${OAUTH_CONFIG.AUTH_URL}?${params.toString()}`;
 	}

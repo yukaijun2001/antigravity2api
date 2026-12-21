@@ -1,6 +1,10 @@
 import crypto from 'crypto';
 
-const DEFAULT_TTL_MS = 10 * 60 * 1000;
+export const DEFAULT_AUTH_LINK_TTL_SECONDS = 10 * 60;
+export const MIN_AUTH_LINK_TTL_SECONDS = 60;
+export const MAX_AUTH_LINK_TTL_SECONDS = 30 * 24 * 60 * 60;
+
+const DEFAULT_TTL_MS = DEFAULT_AUTH_LINK_TTL_SECONDS * 1000;
 const DEFAULT_MAX_ENTRIES = 32;
 
 /**
@@ -15,12 +19,13 @@ export class LoginLinkStore {
     this.entries = new Map();
   }
 
-  create(metadata = {}) {
+  create(metadata = {}, { ttlMs } = {}) {
     this.prune();
 
+    const effectiveTtlMs = Number.isFinite(ttlMs) && ttlMs > 0 ? ttlMs : this.ttlMs;
     const token = crypto.randomBytes(32).toString('base64url');
     const now = Date.now();
-    const expiresAt = now + this.ttlMs;
+    const expiresAt = now + effectiveTtlMs;
     this.entries.set(this.digest(token), {
       createdAt: now,
       expiresAt,
@@ -33,7 +38,7 @@ export class LoginLinkStore {
       this.entries.delete(oldestKey);
     }
 
-    return { token, expiresAt, expiresIn: Math.ceil(this.ttlMs / 1000) };
+    return { token, expiresAt, expiresIn: Math.ceil(effectiveTtlMs / 1000) };
   }
 
   consume(token) {
@@ -47,6 +52,11 @@ export class LoginLinkStore {
     this.entries.delete(key);
     if (entry.expiresAt <= Date.now()) return null;
     return entry;
+  }
+
+  revoke(token) {
+    if (typeof token !== 'string' || !token) return false;
+    return this.entries.delete(this.digest(token));
   }
 
   prune(now = Date.now()) {

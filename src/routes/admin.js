@@ -8,8 +8,14 @@ import { generateAssistantResponse, getAvailableModelsForToken } from '../api/cl
 import { createHeartbeat, writeStreamData } from '../server/stream.js';
 import { generateRequestBody } from '../utils/utils.js';
 import ipBlockManager from '../utils/ipBlockManager.js';
-import { loginLinkStore } from '../auth/login_link_store.js';
+import {
+  loginLinkStore,
+  DEFAULT_AUTH_LINK_TTL_SECONDS,
+  MIN_AUTH_LINK_TTL_SECONDS,
+  MAX_AUTH_LINK_TTL_SECONDS
+} from '../auth/login_link_store.js';
 import adminAuthStore, { validateNewAdminPassword } from '../auth/admin_auth_store.js';
+import oauthCallbackStore from '../auth/oauth_callback_store.js';
 
 const router = express.Router();
 
@@ -240,16 +246,61 @@ router.get('/auth-link', (req, res) => {
 
 // 已登录管理员生成一次性跨设备授权链接。
 router.post('/auth-link', cookieAuthMiddleware, (req, res) => {
-  const { token, expiresAt, expiresIn } = loginLinkStore.create({
-    username: req.user?.username || config.admin.username,
-    createdFrom: getClientIP(req)
-  });
+  const { expiresIn: rawExpiresIn, expiresInMinutes, replaceToken } = req.body || {};
+  let ttlSeconds = DEFAULT_AUTH_LINK_TTL_SECONDS;
+
+  if (rawExpiresIn !== undefined && rawExpiresIn !== null && rawExpiresIn !== '') {
+    const parsedSeconds = Number(rawExpiresIn);
+    if (
+      !Number.isFinite(parsedSeconds) ||
+      !Number.isInteger(parsedSeconds) ||
+      parsedSeconds < MIN_AUTH_LINK_TTL_SECONDS ||
+      parsedSeconds > MAX_AUTH_LINK_TTL_SECONDS
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: '有效期必须在 1 分钟到 30 天之间'
+      });
+    }
+    ttlSeconds = parsedSeconds;
+  } else if (expiresInMinutes !== undefined && expiresInMinutes !== null && expiresInMinutes !== '') {
+    const parsedMinutes = Number(expiresInMinutes);
+    const convertedSeconds = Math.round(parsedMinutes * 60);
+    if (
+      !Number.isFinite(parsedMinutes) ||
+      parsedMinutes <= 0 ||
+      convertedSeconds < MIN_AUTH_LINK_TTL_SECONDS ||
+      convertedSeconds > MAX_AUTH_LINK_TTL_SECONDS
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: '有效期必须在 1 分钟到 30 天之间'
+      });
+    }
+    ttlSeconds = convertedSeconds;
+  }
+
+  if (typeof replaceToken === 'string' && replaceToken.trim()) {
+    loginLinkStore.revoke(replaceToken.trim());
+  }
+
+  const { token, expiresAt, expiresIn } = loginLinkStore.create(
+    {
+      username: req.user?.username || config.admin.username,
+      createdFrom: getClientIP(req)
+    },
+    { ttlMs: ttlSeconds * 1000 }
+  );
   const url = `${getPublicBaseUrl(req)}/admin/auth-link?token=${encodeURIComponent(token)}`;
   res.json({
     success: true,
     url,
     expiresAt: new Date(expiresAt).toISOString(),
-    expiresIn
+    expiresIn,
+    limits: {
+      minSeconds: MIN_AUTH_LINK_TTL_SECONDS,
+      maxSeconds: MAX_AUTH_LINK_TTL_SECONDS
+    }
   });
 });
 
@@ -552,6 +603,71 @@ router.delete('/tokens/:tokenId', cookieAuthMiddleware, async (req, res) => {
     logger.error('删除Token失败:', error.message);
     res.status(500).json({ success: false, message: error.message });
   }
+});
+
+// 创建 OAuth 回调监听会话（用于 localhost 回调自动回填）
+router.post('/oauth/session', cookieAuthMiddleware, (req, res) => {
+  const rawPort = req.body?.port;
+  let port = Number(config.server.port);
+
+  if (rawPort !== undefined && rawPort !== null && rawPort !== '') {
+    const parsedPort = Number(rawPort);
+    if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+      return res.status(400).json({ success: false, message: '回调端口无效' });
+    }
+    port = parsedPort;
+  }
+
+  const redirectUri = `http://localhost:${port}/oauth-callback`;
+  const session = oauthCallbackStore.createSession({ port, redirectUri });
+  const authUrl = oauthManager.generateAuthUrl(port, session.state);
+
+  res.json({
+    success: true,
+    state: session.state,
+    port,
+    redirectUri,
+    authUrl,
+    expiresIn: session.expiresIn,
+    expiresAt: new Date(session.expiresAt).toISOString()
+  });
+});
+
+// 查询 OAuth 回调状态并在捕获后返回完整 localhost 回调链接
+router.get('/oauth/session/:state', cookieAuthMiddleware, (req, res) => {
+  const { state } = req.params;
+  const session = oauthCallbackStore.getSession(state, { consumeIfReceived: true });
+  if (!session) {
+    return res.status(404).json({
+      success: false,
+      status: 'expired',
+      message: '授权会话已过期，请重新打开 OAuth 弹窗'
+    });
+  }
+
+  if (session.status !== 'received') {
+    return res.json({
+      success: true,
+      status: 'pending',
+      port: session.port,
+      redirectUri: session.redirectUri
+    });
+  }
+
+  res.json({
+    success: true,
+    status: 'received',
+    callbackUrl: session.callbackUrl,
+    hasCode: Boolean(session.code),
+    error: session.error,
+    errorDescription: session.errorDescription
+  });
+});
+
+// 取消/清理未使用的 OAuth 回调会话
+router.delete('/oauth/session/:state', cookieAuthMiddleware, (req, res) => {
+  oauthCallbackStore.deleteSession(req.params.state);
+  res.json({ success: true });
 });
 
 router.post('/oauth/exchange', cookieAuthMiddleware, async (req, res) => {

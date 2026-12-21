@@ -16,6 +16,7 @@ import { getPublicDir } from '../utils/paths.js';
 import { errorHandler } from '../utils/errors.js';
 import { clearChunkPool } from './stream.js';
 import ipBlockManager from '../utils/ipBlockManager.js';
+import oauthCallbackStore from '../auth/oauth_callback_store.js';
 
 // 路由模块
 import adminRouter from '../routes/admin.js';
@@ -77,6 +78,155 @@ app.use((req, res, next) => {
 
 // 管理路由（仅保留登录/授权、Refresh Token 管理与账号模型测试）
 app.use('/admin', adminRouter);
+
+function escapeHtmlText(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderOAuthCallbackPage({ ok, title, message, state = '' }) {
+  const safeTitle = escapeHtmlText(title);
+  const safeMessage = escapeHtmlText(message);
+  const safeState = /^[A-Za-z0-9_-]+$/.test(state) ? state : '';
+  const statusColor = ok ? '#0f9fb3' : '#dc2626';
+  const badgeGlyph = ok ? '✓' : '×';
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>${safeTitle}</title>
+  <style>
+    :root { color-scheme: light dark; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f8fafc; color: #171717; }
+    .card { width: min(92vw, 430px); box-sizing: border-box; padding: 2rem; border-radius: 1.15rem; background: rgba(255,255,255,.94); border: 1px solid rgba(15,23,42,.08); box-shadow: 0 18px 50px rgba(15,23,42,.12); text-align: center; }
+    .badge { width: 46px; height: 46px; margin: 0 auto 1rem; border-radius: 999px; display: grid; place-items: center; font-size: 1.35rem; font-weight: 700; color: #fff; background: ${statusColor}; }
+    h1 { margin: 0 0 .6rem; font-size: 1.25rem; }
+    p { margin: 0 0 1.25rem; color: #64748b; font-size: .92rem; line-height: 1.6; }
+    .actions { display: flex; justify-content: center; gap: .6rem; }
+    button, a { appearance: none; border: 1px solid rgba(15,23,42,.14); border-radius: .65rem; padding: .55rem 1rem; font-size: .88rem; font-weight: 600; text-decoration: none; cursor: pointer; background: #171717; color: #fff; }
+    a.secondary { background: transparent; color: inherit; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #111113; color: #f4f4f5; }
+      .card { background: rgba(29,29,32,.95); border-color: rgba(255,255,255,.12); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+      p { color: #a1a1aa; }
+      button { background: #f4f4f5; color: #111113; border-color: transparent; }
+      a.secondary { border-color: rgba(255,255,255,.2); }
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="badge" aria-hidden="true">${badgeGlyph}</div>
+    <h1>${safeTitle}</h1>
+    <p>${safeMessage}</p>
+    <div class="actions">
+      <button type="button" id="closeBtn">关闭窗口</button>
+      <a class="secondary" href="/">返回管理后台</a>
+    </div>
+  </main>
+  <script>
+    (() => {
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', '/oauth-callback');
+      }
+      const state = ${JSON.stringify(safeState)};
+      if (state) {
+        const payload = { type: 'antigravity-oauth-callback-ready', state };
+        try {
+          if (window.opener && !window.opener.closed) {
+            window.opener.postMessage(payload, '*');
+          }
+        } catch {}
+        try {
+          if (typeof BroadcastChannel !== 'undefined') {
+            const channel = new BroadcastChannel('antigravity-oauth-callback');
+            channel.postMessage(payload);
+            channel.close();
+          }
+        } catch {}
+      }
+      const closeBtn = document.getElementById('closeBtn');
+      if (closeBtn) {
+        closeBtn.addEventListener('click', () => window.close());
+      }
+      if (${ok ? 'true' : 'false'} && window.opener && !window.opener.closed) {
+        window.setTimeout(() => {
+          try { window.close(); } catch {}
+        }, 1200);
+      }
+    })();
+  </script>
+</body>
+</html>`;
+}
+
+// Google OAuth 本地回调接收端点：捕获 localhost 回调链接并通知管理页面自动回填
+app.get('/oauth-callback', (req, res) => {
+  res.set({
+    'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+    Pragma: 'no-cache',
+    Expires: '0',
+    'Referrer-Policy': 'no-referrer'
+  });
+
+  const state = typeof req.query.state === 'string' ? req.query.state.trim() : '';
+  const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
+  const error = typeof req.query.error === 'string' ? req.query.error.trim() : '';
+  const errorDescription = typeof req.query.error_description === 'string'
+    ? req.query.error_description.trim()
+    : '';
+
+  const queryIndex = req.originalUrl.indexOf('?');
+  const search = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : '';
+
+  if (!state) {
+    return res.status(400).type('html').send(renderOAuthCallbackPage({
+      ok: false,
+      title: '授权会话无效',
+      message: '缺少有效的 OAuth state 参数，请返回管理后台重新打开 OAuth 弹窗。'
+    }));
+  }
+
+  const completed = oauthCallbackStore.completeSession(state, {
+    search,
+    code: code || null,
+    error: error || (!code ? 'missing_code' : null),
+    errorDescription: errorDescription || null
+  });
+
+  if (!completed) {
+    return res.status(400).type('html').send(renderOAuthCallbackPage({
+      ok: false,
+      title: '授权会话已过期',
+      message: '未找到对应的 OAuth 会话或会话已超时，请返回管理后台重新发起授权。'
+    }));
+  }
+
+  if (error || !code) {
+    const reason = errorDescription || error || '未收到授权码';
+    return res.status(200).type('html').send(renderOAuthCallbackPage({
+      ok: false,
+      title: '授权未完成',
+      message: `Google 授权未完成（${reason}），请返回管理后台重试。`,
+      state
+    }));
+  }
+
+  logger.info(`已捕获本地 OAuth 回调 (localhost:${completed.port})，等待前端自动回填`);
+  return res.status(200).type('html').send(renderOAuthCallbackPage({
+    ok: true,
+    title: '已自动回填回调链接',
+    message: 'Google 授权回调已收到并自动回填到管理后台输入框，请返回管理页面点击“提交”完成添加。',
+    state
+  }));
+});
 
 // 健康检查端点
 app.get('/health', (req, res) => {
