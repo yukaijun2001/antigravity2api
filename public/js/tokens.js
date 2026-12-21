@@ -13,7 +13,7 @@ function showPasswordPrompt(message) {
         modal.className = 'modal form-modal';
         modal.innerHTML = `
             <div class="modal-content">
-                <div class="modal-title">◉ 密码验证</div>
+                <div class="modal-title"><span class="ui-icon" data-icon="lock" aria-hidden="true"></span> 密码验证</div>
                 <p>${escapeHtml(message)}</p>
                 <div class="form-group">
                     <input type="password" id="promptPassword" placeholder="请输入密码" autocomplete="current-password">
@@ -164,14 +164,14 @@ function renderTokens(tokens) {
             <div class="token-header">
                 <div class="token-header-left">
                     <span class="status ${token.enable ? 'enabled' : 'disabled'}">
-                        ${token.enable ? '✓ 启用' : '× 禁用'}
+                        <span class="ui-icon" data-icon="${token.enable ? 'check' : 'close'}" aria-hidden="true"></span> ${token.enable ? '启用' : '禁用'}
                     </span>
                     ${token.sub ? `<span class="status-subscription subscription-badge ${token.sub === 'free-tier' ? 'free-tier' : 'paid-tier'}" title="${escapeHtml(token.sub)}">${escapeHtml(formatSubTier(token.sub))}</span>` : ''}
                     ${token.credits !== null && token.credits !== undefined ? `<span class="status-credits ${Number(token.credits) <= 0 ? 'credits-empty' : ''}" title="剩余积分: ${formatCredits(token.credits)}"><span class="ui-icon" data-icon="credits" aria-hidden="true"></span> ${formatCredits(token.credits)}</span>` : ''}
                 </div>
                 <div class="token-header-right">
-                    <button type="button" class="btn-icon" onclick="showTokenTestModal('${safeTokenId}', this)" title="测试模型" aria-label="测试模型">▷</button>
-                    <button type="button" class="btn-icon" onclick="showTokenCredentials('${safeTokenId}')" title="查看账号凭证" aria-label="查看账号凭证">◉</button>
+                    <button type="button" class="btn-icon" onclick="showTokenTestModal('${safeTokenId}', this)" title="测试模型" aria-label="测试模型"><span class="ui-icon" data-icon="test" aria-hidden="true"></span></button>
+                    <button type="button" class="btn-icon" onclick="showTokenCredentials('${safeTokenId}')" title="查看账号凭证" aria-label="查看账号凭证"><span class="ui-icon" data-icon="key" aria-hidden="true"></span></button>
                     <span class="token-id">#${tokenNumber}</span>
                 </div>
             </div>
@@ -186,7 +186,7 @@ function renderTokens(tokens) {
                 </div>
             </div>
             <div class="token-id-row" title="Token ID: ${escapeHtml(tokenId)}">
-                <span class="token-id-label">⌕</span>
+                <span class="token-id-label"><span class="ui-icon" data-icon="hash" aria-hidden="true"></span></span>
                 <span class="token-id-value">${escapeHtml(tokenId.length > 24 ? tokenId.substring(0, 12) + '...' + tokenId.substring(tokenId.length - 8) : tokenId)}</span>
             </div>
             <div class="token-actions">
@@ -372,7 +372,7 @@ async function showTokenTestModal(tokenId, trigger) {
                     <div class="modal-title" id="tokenTestTitle">账号模型测试</div>
                     <div class="token-test-account">账号 #${accountIndex + 1}</div>
                 </div>
-                <button type="button" class="btn-icon" data-test-close title="关闭" aria-label="关闭">✕</button>
+                <button type="button" class="btn-icon" data-test-close title="关闭" aria-label="关闭"><span class="ui-icon" data-icon="close" aria-hidden="true"></span></button>
             </header>
             <div class="token-test-controls">
                 <div class="form-group compact">

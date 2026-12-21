@@ -34,7 +34,12 @@ const toastManager = {
 };
 
 function showToast(message, type = 'info', title = '') {
-    const icons = { success: '✓', error: '×', warning: '△', info: 'i' };
+    const icons = {
+        success: '<span class="ui-icon" data-icon="check-circle" aria-hidden="true"></span>',
+        error: '<span class="ui-icon" data-icon="error-circle" aria-hidden="true"></span>',
+        warning: '<span class="ui-icon" data-icon="warning" aria-hidden="true"></span>',
+        info: '<span class="ui-icon" data-icon="info" aria-hidden="true"></span>'
+    };
     const titles = { success: '成功', error: '错误', warning: '警告', info: '提示' };
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
@@ -42,7 +47,7 @@ function showToast(message, type = 'info', title = '') {
     const safeTitle = escapeHtml(title || titles[type]);
     const safeMessage = escapeHtml(message);
     toast.innerHTML = `
-        <div class="toast-icon">${icons[type]}</div>
+        <div class="toast-icon">${icons[type] || icons.info}</div>
         <div class="toast-content">
             <div class="toast-title">${safeTitle}</div>
             <div class="toast-message">${safeMessage}</div>

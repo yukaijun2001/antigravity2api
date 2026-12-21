@@ -86,7 +86,7 @@
         }
     </style>
     <!-- 主样式表 - 优先加载 -->
-    <link rel="stylesheet" href="style.css?v=20261221b">
+    <link rel="stylesheet" href="style.css?v=20261221c">
     <!-- 预连接字体服务器 -->
     <link rel="preconnect" href="https://font.sec.miui.com" crossorigin>
     <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
@@ -170,7 +170,8 @@
                                 <span class="stat-text">账号数</span>
                             </div>
                             <button type="button" class="action-toggle-btn" id="actionToggleBtn"
-                                onclick="toggleActionBar()" title="收起操作按钮">▾</button>
+                                onclick="toggleActionBar()" title="收起操作按钮"><span class="ui-icon"
+                                    data-icon="chevron-down" aria-hidden="true"></span></button>
                         </div>
                         <div class="action-btns" id="actionBar">
                             <button type="button" onclick="showOAuthModal()" class="btn btn-success btn-sm"><span
@@ -201,11 +202,11 @@
     </div>
 
     <!-- 按依赖顺序加载模块 -->
-    <script src="js/utils.js?v=20261221b" defer></script>
-    <script src="js/ui.js?v=20261221b" defer></script>
-    <script src="js/auth.js?v=20261221b" defer></script>
-    <script src="js/tokens.js?v=20261221b" defer></script>
-    <script src="js/main.js?v=20261221b" defer></script>
+    <script src="js/utils.js?v=20261221c" defer></script>
+    <script src="js/ui.js?v=20261221c" defer></script>
+    <script src="js/auth.js?v=20261221c" defer></script>
+    <script src="js/tokens.js?v=20261221c" defer></script>
+    <script src="js/main.js?v=20261221c" defer></script>
 </body>
 
 </html>

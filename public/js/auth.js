@@ -205,7 +205,7 @@ async function showAuthLinkModal() {
         modal.className = 'modal form-modal auth-link-modal';
         modal.innerHTML = `
             <div class="modal-content">
-                <div class="modal-title">↗ 跨设备授权登录</div>
+                <div class="modal-title"><span class="ui-icon" data-icon="link" aria-hidden="true"></span> 跨设备授权登录</div>
                 <div class="auth-link-note">在另一台设备打开下面的链接，即可直接登录管理后台，无需输入登录密码。</div>
                 <div class="auth-link-ttl-box">
                     <div class="auth-link-ttl-header">
@@ -220,13 +220,13 @@ async function showAuthLinkModal() {
                             <option value="hour">小时</option>
                             <option value="day">天</option>
                         </select>
-                        <button type="button" class="btn btn-secondary btn-sm auth-link-apply-btn">↻ 重新生成</button>
+                        <button type="button" class="btn btn-secondary btn-sm auth-link-apply-btn"><span class="ui-icon" data-icon="reload" aria-hidden="true"></span> 重新生成</button>
                     </div>
                 </div>
                 <div class="auth-link-expiry"></div>
                 <div class="auth-link-input-row">
                     <input type="text" class="auth-link-input" readonly aria-label="跨设备授权链接">
-                    <button type="button" class="btn btn-info btn-sm auth-link-copy-btn">▧ 复制</button>
+                    <button type="button" class="btn btn-info btn-sm auth-link-copy-btn"><span class="ui-icon" data-icon="copy" aria-hidden="true"></span> 复制</button>
                 </div>
                 <div class="modal-actions">
                     <button type="button" class="btn btn-secondary auth-link-close-btn">关闭</button>
@@ -250,13 +250,14 @@ async function showAuthLinkModal() {
             saveAuthLinkTtlSeconds(currentTtlSeconds);
 
             linkInput.value = result.url;
-            copyBtn.textContent = '▧ 复制';
+            copyBtn.innerHTML = '<span class="ui-icon" data-icon="copy" aria-hidden="true"></span> 复制';
 
             const durationText = formatAuthLinkDuration(currentTtlSeconds);
             const deadlineText = formatAuthLinkExpiresAt(result.expiresAt);
-            expiryBadge.textContent = deadlineText
-                ? `◷ 有效期 ${durationText}（截止 ${deadlineText}），仅可使用一次`
-                : `◷ 有效期 ${durationText}，仅可使用一次`;
+            const expiryText = deadlineText
+                ? `有效期 ${durationText}（截止 ${deadlineText}），仅可使用一次`
+                : `有效期 ${durationText}，仅可使用一次`;
+            expiryBadge.innerHTML = `<span class="ui-icon" data-icon="clock" aria-hidden="true"></span> ${escapeHtml(expiryText)}`;
 
             presetButtons.forEach((btn) => {
                 btn.classList.toggle('active', Number(btn.dataset.ttlSeconds) === currentTtlSeconds);
@@ -271,7 +272,9 @@ async function showAuthLinkModal() {
             regenerating = busy;
             applyBtn.disabled = busy;
             presetButtons.forEach((btn) => { btn.disabled = busy; });
-            applyBtn.textContent = busy ? '生成中...' : '↻ 重新生成';
+            applyBtn.innerHTML = busy
+                ? '<span class="ui-icon ui-icon--spin" data-icon="loader" aria-hidden="true"></span> 生成中...'
+                : '<span class="ui-icon" data-icon="reload" aria-hidden="true"></span> 重新生成';
         };
 
         const regenerateWithTtl = async (ttlSeconds) => {
@@ -351,10 +354,10 @@ async function showAuthLinkModal() {
                     linkInput.select();
                     if (!document.execCommand('copy')) throw new Error('copy failed');
                 }
-                copyBtn.textContent = '✓ 已复制';
+                copyBtn.innerHTML = '<span class="ui-icon" data-icon="check" aria-hidden="true"></span> 已复制';
                 showToast('授权链接已复制', 'success');
                 setTimeout(() => {
-                    if (copyBtn.isConnected) copyBtn.textContent = '▧ 复制';
+                    if (copyBtn.isConnected) copyBtn.innerHTML = '<span class="ui-icon" data-icon="copy" aria-hidden="true"></span> 复制';
                 }, 1800);
             } catch (error) {
                 linkInput.focus();
@@ -479,7 +482,14 @@ function pingAutoFillExtension() {
 function setOAuthCallbackStatus(message, state = 'pending') {
     const statusEl = activeOAuthModal?.modal?.querySelector('#oauthCallbackStatus');
     if (!statusEl) return;
-    statusEl.textContent = message;
+    const iconMap = {
+        pending: '<span class="ui-icon ui-icon--spin" data-icon="loader" aria-hidden="true"></span>',
+        success: '<span class="ui-icon" data-icon="check-circle" aria-hidden="true"></span>',
+        warning: '<span class="ui-icon" data-icon="warning" aria-hidden="true"></span>',
+        error: '<span class="ui-icon" data-icon="error-circle" aria-hidden="true"></span>'
+    };
+    const iconHtml = iconMap[state] || iconMap.pending;
+    statusEl.innerHTML = `${iconHtml}<span>${escapeHtml(message)}</span>`;
     statusEl.className = `oauth-callback-status is-${state}`;
 }
 
@@ -506,14 +516,14 @@ function updateOAuthModalStatus(ctx = activeOAuthModal) {
     const port = ctx.session.port;
 
     if (isLoopbackHost()) {
-        setOAuthCallbackStatus(`◌ 正在监听 ${host}:${port} 回调，完成授权后将自动回填`, 'pending');
+        setOAuthCallbackStatus(`正在监听 ${host}:${port} 回调，完成授权后将自动回填`, 'pending');
     } else if (ctx.extensionAvailable) {
-        setOAuthCallbackStatus('✓ 浏览器自动回填助手已连接，授权完成后将自动回填地址栏链接', 'success');
+        setOAuthCallbackStatus('浏览器自动回填助手已连接，授权完成后将自动回填地址栏链接', 'success');
     } else if (ctx.relayConnected) {
-        setOAuthCallbackStatus(`✓ 已连接本机回调中继 (${host}:${port})，授权完成后将自动回填`, 'success');
+        setOAuthCallbackStatus(`已连接本机回调中继 (${host}:${port})，授权完成后将自动回填`, 'success');
     } else {
         setOAuthCallbackStatus(
-            `△ 远程部署提示：Google 只能回调你本机的 ${host}:${port}，启用下方插件或本机中继即可自动回填`,
+            `远程部署提示：Google 只能回调你本机的 ${host}:${port}，启用下方插件或本机中继即可自动回填`,
             'warning'
         );
     }
@@ -583,7 +593,7 @@ function applyAutoFilledCallbackUrl(ctx, callbackUrl, sourceLabel = '') {
 
     updateOAuthRemoteHelper(ctx);
     const suffix = sourceLabel ? `（${sourceLabel}）` : '';
-    setOAuthCallbackStatus(`✓ 已自动回填回调链接${suffix}，点击“提交”即可完成授权`, 'success');
+    setOAuthCallbackStatus(`已自动回填回调链接${suffix}，点击“提交”即可完成授权`, 'success');
     showToast('已自动回填回调链接，请点击提交完成授权', 'success');
     ctx.modal.querySelector('#modalOAuthSubmitBtn')?.focus();
 }
@@ -673,7 +683,7 @@ async function pollOAuthSession(ctx = activeOAuthModal) {
             ctx.finished = true;
             stopOAuthSessionListeners(ctx);
             if (ctx.session?.state) notifyExtensionUnwatch(ctx.session.state);
-            setOAuthCallbackStatus('△ 自动回填监听已过期，重新点击“打开授权页面”可恢复', 'warning');
+            setOAuthCallbackStatus('自动回填监听已过期，重新点击“打开授权页面”可恢复', 'warning');
             return;
         }
 
@@ -687,7 +697,7 @@ async function pollOAuthSession(ctx = activeOAuthModal) {
             stopOAuthSessionListeners(ctx);
             if (ctx.session?.state) notifyExtensionUnwatch(ctx.session.state);
             const reason = data.errorDescription || data.error || '未获取到授权码';
-            setOAuthCallbackStatus(`× 授权未完成：${reason}，请重新打开授权页面`, 'error');
+            setOAuthCallbackStatus(`授权未完成：${reason}，请重新打开授权页面`, 'error');
             showToast(`授权未完成: ${reason}`, 'error');
             return;
         }
@@ -721,7 +731,7 @@ async function ensureOAuthSession({ forceNew = false } = {}) {
     stopOAuthSessionListeners(ctx);
     ctx.session = null;
     ctx.finished = false;
-    setOAuthCallbackStatus('◌ 正在初始化本地回调监听...', 'pending');
+    setOAuthCallbackStatus('正在初始化本地回调监听...', 'pending');
 
     const port = detectLocalCallbackPort();
     const host = detectLocalCallbackHost();
@@ -779,7 +789,7 @@ async function ensureOAuthSession({ forceNew = false } = {}) {
         return data;
     })().catch((error) => {
         if (ctx === activeOAuthModal && error.message !== 'Unauthorized') {
-            setOAuthCallbackStatus(`△ 自动回填暂不可用：${error.message}，仍可手动粘贴回调 URL`, 'warning');
+            setOAuthCallbackStatus(`自动回填暂不可用：${error.message}，仍可手动粘贴回调 URL`, 'warning');
             showToast(`初始化回调监听失败: ${error.message}`, 'error');
         }
         return null;
@@ -849,7 +859,7 @@ async function readCallbackFromClipboard() {
             input.value = text;
             input.classList.add('oauth-callback-filled');
             input.dispatchEvent(new Event('input', { bubbles: true }));
-            setOAuthCallbackStatus('✓ 已从剪贴板填入回调链接，点击“提交”即可完成授权', 'success');
+            setOAuthCallbackStatus('已从剪贴板填入回调链接，点击“提交”即可完成授权', 'success');
             activeOAuthModal.modal.querySelector('#modalOAuthSubmitBtn')?.focus();
         }
     } catch {
@@ -866,23 +876,23 @@ function showOAuthModal() {
     modal.className = 'modal form-modal oauth-modal';
     modal.innerHTML = `
         <div class="modal-content">
-            <div class="modal-title">◉ OAuth授权登录</div>
+            <div class="modal-title"><span class="ui-icon" data-icon="oauth" aria-hidden="true"></span> OAuth授权登录</div>
             <div class="oauth-steps">
-                <p><strong>✎ 授权流程：</strong></p>
+                <p><strong><span class="ui-icon" data-icon="steps" aria-hidden="true"></span> 授权流程：</strong></p>
                 <p>1. 点击下方按钮打开 Google 授权页面</p>
                 <p>2. 完成授权后，地址栏的 localhost 回调链接会自动回填到下方输入框</p>
                 <p>3. 确认回填链接后点击「提交」完成添加</p>
             </div>
             <div style="display: flex; gap: 8px; margin-bottom: 12px;">
-                <button type="button" onclick="openOAuthWindow()" class="btn btn-success" style="flex: 1;">◉ 打开授权页面</button>
-                <button type="button" onclick="copyOAuthUrl()" class="btn btn-info" style="flex: 1;">▧ 复制授权链接</button>
+                <button type="button" onclick="openOAuthWindow()" class="btn btn-success" style="flex: 1;"><span class="ui-icon" data-icon="external" aria-hidden="true"></span> 打开授权页面</button>
+                <button type="button" onclick="copyOAuthUrl()" class="btn btn-info" style="flex: 1;"><span class="ui-icon" data-icon="copy" aria-hidden="true"></span> 复制授权链接</button>
             </div>
-            <div id="oauthCallbackStatus" class="oauth-callback-status is-pending" role="status">◌ 正在初始化本地回调监听...</div>
+            <div id="oauthCallbackStatus" class="oauth-callback-status is-pending" role="status"><span class="ui-icon ui-icon--spin" data-icon="loader" aria-hidden="true"></span><span>正在初始化本地回调监听...</span></div>
             <div id="oauthRemoteHelper" class="oauth-remote-helper hidden">
                 <div class="oauth-remote-section">
                     <div class="oauth-remote-header">
                         <span class="oauth-remote-title">方式 1 · 浏览器自动回填插件（推荐，装一次永久生效）</span>
-                        <a href="/admin/oauth/extension.zip" download="antigravity-oauth-autofill.zip" class="btn btn-primary btn-sm">↓ 下载插件 (.zip)</a>
+                        <a href="/admin/oauth/extension.zip" download="antigravity-oauth-autofill.zip" class="btn btn-primary btn-sm"><span class="ui-icon" data-icon="download" aria-hidden="true"></span> 下载插件 (.zip)</a>
                     </div>
                     <div class="oauth-remote-desc">解压后打开 <code>chrome://extensions</code> → 开启开发者模式 → 加载已解压的扩展程序 → 刷新本页即可自动抓取地址栏 localhost 链接。</div>
                 </div>
@@ -904,11 +914,11 @@ function showOAuthModal() {
             </div>
             <div class="oauth-callback-input-row">
                 <input type="text" id="modalCallbackUrl" placeholder="授权完成后自动回填，或手动粘贴回调URL (http://localhost:xxxxx/oauth-callback?code=...)">
-                ${canReadClipboard ? '<button type="button" class="btn btn-secondary btn-sm oauth-paste-btn" onclick="readCallbackFromClipboard()" title="从剪贴板读取回调链接">读取剪贴板</button>' : ''}
+                ${canReadClipboard ? '<button type="button" class="btn btn-secondary btn-sm oauth-paste-btn" onclick="readCallbackFromClipboard()" title="从剪贴板读取回调链接"><span class="ui-icon" data-icon="clipboard" aria-hidden="true"></span> 读取剪贴板</button>' : ''}
             </div>
             <div class="modal-actions">
                 <button type="button" class="btn btn-secondary" onclick="closeOAuthModal()">取消</button>
-                <button type="button" id="modalOAuthSubmitBtn" class="btn btn-success" onclick="processOAuthCallbackModal()">✓ 提交</button>
+                <button type="button" id="modalOAuthSubmitBtn" class="btn btn-success" onclick="processOAuthCallbackModal()"><span class="ui-icon" data-icon="submit" aria-hidden="true"></span> 提交</button>
             </div>
         </div>
     `;
@@ -1004,7 +1014,7 @@ function showOAuthModal() {
                 stopOAuthSessionListeners(ctx);
                 notifyExtensionUnwatch(ctx.session.state);
                 const reason = errorDescription || error || '未获取到授权码';
-                setOAuthCallbackStatus(`× 授权未完成：${reason}，请重新打开授权页面`, 'error');
+                setOAuthCallbackStatus(`授权未完成：${reason}，请重新打开授权页面`, 'error');
                 showToast(`授权未完成: ${reason}`, 'error');
                 return;
             }

@@ -58,34 +58,20 @@ button, input, select, textarea {
     font-family: inherit;
 }
 
-/* Functional icon system: symbols are rendered as consistent line icons,
- * while the original emoji text remains available to screen readers and as a
- * no-JS fallback. */
-.ui-icon {
-    display: inline-flex;
-    width: 1.05em;
-    height: 1.05em;
-    flex: 0 0 1.05em;
-    align-items: center;
-    justify-content: center;
-    vertical-align: -0.14em;
-    color: currentColor;
-    font-size: 1.05em;
-    font-weight: 700;
-    line-height: 1;
-    font-family: "SF Symbols", "Segoe UI Symbol", "Noto Sans Symbols 2", sans-serif;
-}
-
-.ui-icon::before {
-    content: attr(data-icon);
-}
-
 .ui-icon--nav {
-    opacity: 0.78;
+    opacity: 0.82;
 }
 
 .ui-icon--danger {
     color: var(--danger);
+}
+
+.ui-icon--primary {
+    color: var(--primary);
+}
+
+.ui-icon--success {
+    color: var(--success);
 }
 
 .icon-source {
@@ -169,15 +155,21 @@ textarea:focus-visible {
 }
 
 .header::before {
-    content: '◈  Antigravity';
+    content: 'Antigravity';
     position: relative;
     z-index: 1;
-    display: block;
-    padding: 3px 10px 22px;
+    display: flex;
+    align-items: center;
+    min-height: 28px;
+    padding: 3px 10px 22px 42px;
     color: var(--text);
     font-size: 17px;
     font-weight: 650;
     letter-spacing: -0.03em;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='2' y1='2' x2='26' y2='26' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0' stop-color='%230f9fb3'/%3E%3Cstop offset='1' stop-color='%23168a69'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='1' y='1' width='26' height='26' rx='8' fill='url(%23g)'/%3E%3Cpath d='M14 6.8 20.2 18.8h-3.1L14 12.6l-3.1 6.2H7.8L14 6.8Z' fill='%23fff'/%3E%3Ccircle cx='14' cy='18.4' r='1.7' fill='%23fff'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-size: 24px 24px;
+    background-position: 10px 3px;
 }
 
 .tabs {
@@ -203,10 +195,12 @@ textarea:focus-visible {
 }
 
 .tab .tab-icon {
-    width: 22px;
+    width: 17px;
+    height: 17px;
+    flex: 0 0 17px;
+    margin-right: 8px;
     color: currentColor;
-    font-size: 0.96rem;
-    opacity: 0.82;
+    opacity: 0.85;
 }
 
 .tab:hover {
@@ -245,6 +239,9 @@ textarea:focus-visible {
 }
 
 .header-right button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     width: auto;
     min-height: 30px;
     padding: 5px 10px;
@@ -368,8 +365,11 @@ textarea:focus-visible {
 
 .action-btns .btn,
 .action-btns .btn-sm {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     min-height: 32px;
-    padding: 6px 10px;
+    padding: 6px 11px;
     border: 1px solid var(--border);
     border-radius: 9px;
     background: rgba(255, 255, 255, 0.46) !important;
@@ -377,6 +377,25 @@ textarea:focus-visible {
     font-size: 0.73rem;
     font-weight: 600;
     box-shadow: none;
+}
+
+.action-btns .btn .ui-icon,
+.action-btns .btn-sm .ui-icon {
+    width: 15px;
+    height: 15px;
+    vertical-align: 0;
+}
+
+.action-btns .btn-success .ui-icon {
+    color: var(--primary);
+}
+
+.action-btns .btn-secondary .ui-icon {
+    color: var(--text-light);
+}
+
+.action-btns .btn-info .ui-icon {
+    color: var(--info);
 }
 
 .action-btns .btn:hover,
@@ -391,6 +410,65 @@ textarea:focus-visible {
     border-color: rgba(194, 65, 65, 0.22);
     color: var(--danger);
 }
+
+.action-btns .btn-danger:hover {
+    border-color: rgba(194, 65, 65, 0.42);
+    background: rgba(194, 65, 65, 0.08) !important;
+    color: var(--danger);
+}
+
+.empty-state-icon {
+    width: 58px;
+    height: 58px;
+    margin-bottom: 0.9rem;
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    background: var(--surface-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.85;
+    color: var(--text-light);
+}
+
+.empty-state-icon .ui-icon {
+    width: 26px;
+    height: 26px;
+    vertical-align: 0;
+}
+
+.modal-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.modal-title .ui-icon {
+    width: 19px;
+    height: 19px;
+    vertical-align: 0;
+    color: var(--primary);
+}
+
+.toast-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    margin-top: 1px;
+}
+
+.toast-icon .ui-icon {
+    width: 18px;
+    height: 18px;
+    vertical-align: 0;
+}
+
+.toast.success .toast-icon { color: var(--success); }
+.toast.error .toast-icon { color: var(--danger); }
+.toast.warning .toast-icon { color: var(--warning); }
+.toast.info .toast-icon { color: var(--info); }
 
 .token-grid {
     grid-template-columns: repeat(auto-fill, minmax(285px, 1fr));
@@ -482,6 +560,12 @@ textarea:focus-visible {
 
 .btn-icon {
     color: var(--text-light);
+}
+
+.btn-icon .ui-icon {
+    width: 14px;
+    height: 14px;
+    vertical-align: 0;
 }
 
 .btn-icon:hover:not(:disabled) {
@@ -589,8 +673,11 @@ input:focus, select:focus, textarea:focus {
     }
 
     .header::before {
-        padding: 2px 5px 9px;
+        min-height: 24px;
+        padding: 2px 5px 9px 33px;
         font-size: 15px;
+        background-size: 20px 20px;
+        background-position: 6px 2px;
     }
 
     .tabs {
@@ -606,7 +693,10 @@ input:focus, select:focus, textarea:focus {
     }
 
     .tab .tab-icon {
-        width: auto;
+        width: 15px;
+        height: 15px;
+        flex: 0 0 15px;
+        margin-right: 5px;
     }
 
     .header-right {
