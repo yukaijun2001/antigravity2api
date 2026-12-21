@@ -234,15 +234,14 @@ class TokenStore {
       }
     };
     
-    // 将写入操作加入队列
-    this._writeQueue = this._writeQueue
-      .then(writeOperation)
-      .catch(error => {
-        // 捕获错误但不中断队列
-        log.error('写入队列操作失败:', error.message);
-      });
+    // 将写入操作加入队列。无论前一个写入是否失败，后续写入都继续执行；
+    // 当前调用仍会收到自己的写入错误，避免上层误报成功。
+    const queuedWrite = this._writeQueue.then(writeOperation);
+    this._writeQueue = queuedWrite.catch(error => {
+      log.error('写入队列操作失败:', error.message);
+    });
     
-    return this._writeQueue;
+    return queuedWrite;
   }
 
   /**

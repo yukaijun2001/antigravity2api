@@ -146,6 +146,7 @@ SYSTEM_INSTRUCTION=${DEFAULT_SYSTEM_INSTRUCTION}
 # OFFICIAL_SYSTEM_PROMPT=
 
 # IMAGE_BASE_URL=http://your-domain.com
+# PUBLIC_BASE_URL=https://your-domain.com
 `;
   fs.writeFileSync(envPath, defaultEnvContent, 'utf8');
   log.info('✓ 已创建 .env 文件，包含默认反代系统提示词');

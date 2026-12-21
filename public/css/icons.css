@@ -1,0 +1,47 @@
+/* Semantic icon glyphs. The glyph set is deliberately CSS-only so no icon CDN
+ * or runtime dependency is required. Each glyph is chosen for the action it
+ * represents rather than copied from an emoji label. */
+.ui-icon[data-icon="key"]::before { content: '⌕'; transform: rotate(-35deg); }
+.ui-icon[data-icon="tokens"]::before { content: '◎'; }
+.ui-icon[data-icon="terminal"]::before { content: '〉_'; font-size: .72em; letter-spacing: -.08em; }
+.ui-icon[data-icon="settings"]::before { content: '⚙'; }
+.ui-icon[data-icon="logs"]::before { content: '≡'; font-size: 1.2em; }
+.ui-icon[data-icon="link"]::before { content: '↗'; }
+.ui-icon[data-icon="logout"]::before { content: '⇥'; }
+.ui-icon[data-icon="oauth"]::before { content: '◉'; }
+.ui-icon[data-icon="eye-off"]::before { content: '◌'; text-decoration: line-through; }
+.ui-icon[data-icon="eye"]::before { content: '◎'; }
+.ui-icon[data-icon="mail"]::before { content: '@'; font-size: .92em; }
+.ui-icon[data-icon="credits"]::before { content: '◈'; font-size: .9em; }
+.ui-icon[data-icon="chart"]::before { content: '▥'; }
+.ui-icon[data-icon="search"]::before { content: '⌕'; }
+.ui-icon[data-icon="reload"]::before { content: '↻'; }
+.ui-icon[data-icon="export"]::before { content: '↥'; }
+.ui-icon[data-icon="import"]::before { content: '↧'; }
+.ui-icon[data-icon="trash"]::before { content: '⌫'; }
+.ui-icon[data-icon="box"]::before { content: '□'; }
+.ui-icon[data-icon="server"]::before { content: '▤'; }
+.ui-icon[data-icon="model"]::before { content: '◇'; }
+.ui-icon[data-icon="rotation"]::before { content: '⟳'; }
+.ui-icon[data-icon="shield"]::before { content: '⬟'; }
+.ui-icon[data-icon="lock"]::before { content: '▣'; }
+.ui-icon[data-icon="unlock"]::before { content: '□'; }
+.ui-icon[data-icon="save"]::before { content: '▣'; }
+.ui-icon[data-icon="copy"]::before { content: '▧'; }
+.ui-icon[data-icon="submit"]::before { content: '✓'; }
+.ui-icon[data-icon="edit"]::before { content: '✎'; }
+.ui-icon[data-icon="test"]::before { content: '▷'; }
+.ui-icon[data-icon="pause"]::before { content: 'Ⅱ'; font-size: .78em; }
+.ui-icon[data-icon="play"]::before { content: '▶'; font-size: .78em; }
+.ui-icon[data-icon="warning"]::before { content: '△'; }
+.ui-icon[data-icon="info"]::before { content: 'i'; font-family: Georgia, serif; font-style: italic; }
+.ui-icon[data-icon="error"]::before { content: '×'; }
+.ui-icon[data-icon="globe"]::before { content: '◎'; }
+
+.btn-icon,
+.token-id-label,
+.info-label,
+.empty-state-icon,
+.log-empty-icon {
+    font-family: "SF Symbols", "Segoe UI Symbol", "Noto Sans Symbols 2", sans-serif;
+}

@@ -697,6 +697,37 @@ class TokenManager {
   }
 
   /**
+   * 删除全部 Token 账号。
+   * 保留账号文件中的 salt，避免破坏文件格式和后续 tokenId 生成逻辑。
+   * @returns {Promise<Object>} 操作结果
+   */
+  async deleteAllTokens() {
+    try {
+      await this._ensureInitialized();
+
+      const allTokens = await this.store.readAll();
+      const deletedCount = allTokens.length;
+
+      // 先持久化空列表，再清理内存池，确保写入失败时不会丢失运行中的账号。
+      await this.store.writeAll([]);
+      this.pool.clear();
+      this.strategy?.reset();
+      quotaManager.clearAll();
+      tokenCooldownManager.clearAll();
+
+      log.warn('已删除全部 Token 账号，共 ' + deletedCount + ' 个');
+      return {
+        success: true,
+        message: deletedCount > 0 ? '已删除全部 ' + deletedCount + ' 个账号' : '当前没有可删除的账号',
+        deletedCount
+      };
+    } catch (error) {
+      log.error('删除全部 Token 失败:', error.message);
+      return { success: false, message: error.message };
+    }
+  }
+
+  /**
    * 根据 tokenId 刷新 token
    * @param {string} tokenId - Token ID
    * @returns {Promise<Object>} 刷新后的 token 信息

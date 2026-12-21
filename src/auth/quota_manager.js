@@ -230,6 +230,15 @@ class QuotaManager {
   }
 
   /**
+   * 清空所有账号额度缓存。删除全部账号时同步清理，避免旧账号的额度
+   * 在重新添加相同 refresh token 后被复用。
+   */
+  clearAll() {
+    this.cache.clear();
+    this.saveToFile();
+  }
+
+  /**
    * 检查 token 对特定模型组是否有额度
    * @param {string} tokenId - Token ID
    * @param {string} modelId - 模型 ID

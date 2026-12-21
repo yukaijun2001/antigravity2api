@@ -20,6 +20,44 @@ function escapeJs(str) {
         .replace(/\r/g, '\\r');
 }
 
+// 统一旧模板中的图标字符，保持图标含义与按钮功能一致。
+const FUNCTIONAL_ICON_MAP = Object.freeze({
+    '🔐': '◉', '🔗': '↗', '🚪': '⇥', '🎯': '◎', '💎': '〉_', '⚙️': '⚙', '📋': '≡',
+    '🗑️': '⌫', '🔄': '↻', '📊': '▥', '🔍': '⌕', '📤': '↥', '📥': '↧', '🙈': '◌',
+    '✅': '✓', '❌': '×', '⚠️': '△', 'ℹ️': 'i', '📦': '□', '👤': '♙', '🔑': '⌕',
+    '📝': '✎', '🛡️': '⬟', '🖥️': '▤', '🎛️': '◇', '🔒': '▣', '🔓': '□', '💾': '▣',
+    '✏️': '✎', '🧪': '▷', '▶️': '▶', '⏸️': 'Ⅱ', '⏹️': '■', '🌐': '◎', '🛠️': '⌘'
+});
+
+function normalizeFunctionalIcons(root = document) {
+    const nodes = root.querySelectorAll('button, .modal-title, .log-item, .quota-summary-error, .empty-state-icon, .log-empty-icon, label, h4, .settings-nav-item');
+    nodes.forEach(node => {
+        if (node.dataset.functionalIconsNormalized === 'true') return;
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        const textNodes = [];
+        while (walker.nextNode()) {
+            if (!walker.currentNode.parentElement?.closest('.ui-icon')) textNodes.push(walker.currentNode);
+        }
+        textNodes.forEach(textNode => {
+            let value = textNode.nodeValue;
+            for (const [source, replacement] of Object.entries(FUNCTIONAL_ICON_MAP)) {
+                value = value.replaceAll(source, replacement);
+            }
+            if (value !== textNode.nodeValue) textNode.nodeValue = value;
+        });
+        node.dataset.functionalIconsNormalized = 'true';
+    });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    normalizeFunctionalIcons();
+    new MutationObserver(mutations => {
+        mutations.forEach(mutation => mutation.addedNodes.forEach(node => {
+            if (node.nodeType === Node.ELEMENT_NODE) normalizeFunctionalIcons(node);
+        }));
+    }).observe(document.body, { childList: true, subtree: true });
+});
+
 // 格式化订阅类型显示名称（把 API 原始 tier id 转成简短标签）
 function formatSubTier(sub) {
     if (!sub) return '';
@@ -48,21 +86,6 @@ function formatCredits(credits) {
 function initFontSize() {
     const savedSize = localStorage.getItem('fontSize') || '18';
     document.documentElement.style.setProperty('--font-size-base', savedSize + 'px');
-    updateFontSizeInputs(savedSize);
-}
-
-function changeFontSize(size) {
-    size = Math.max(10, Math.min(24, parseInt(size) || 14));
-    document.documentElement.style.setProperty('--font-size-base', size + 'px');
-    localStorage.setItem('fontSize', size);
-    updateFontSizeInputs(size);
-}
-
-function updateFontSizeInputs(size) {
-    const rangeInput = document.getElementById('fontSizeRange');
-    const numberInput = document.getElementById('fontSizeInput');
-    if (rangeInput) rangeInput.value = size;
-    if (numberInput) numberInput.value = size;
 }
 
 // 敏感信息隐藏功能
@@ -84,12 +107,12 @@ function updateSensitiveBtn() {
     const btn = document.getElementById('toggleSensitiveBtn');
     if (btn) {
         if (sensitiveInfoHidden) {
-            btn.innerHTML = '🙈 隐藏';
+            btn.innerHTML = '<span class="ui-icon" data-icon="eye-off" aria-hidden="true"></span> 隐藏';
             btn.title = '点击显示敏感信息';
             btn.classList.remove('btn-info');
             btn.classList.add('btn-secondary');
         } else {
-            btn.innerHTML = '👁️ 显示';
+            btn.innerHTML = '<span class="ui-icon" data-icon="eye" aria-hidden="true"></span> 显示';
             btn.title = '点击隐藏敏感信息';
             btn.classList.remove('btn-secondary');
             btn.classList.add('btn-info');

@@ -37,7 +37,6 @@ function showMainContent() {
 function silentLogout() {
     isLoggedIn = false;
     closeTokenTestModal();
-    setApiKeyVisibility(false);
     // 清除旧版本的 localStorage token（如果存在）
     localStorage.removeItem('authToken');
     document.documentElement.classList.remove('logged-in');
@@ -61,6 +60,82 @@ async function logout() {
 
     silentLogout();
     showToast('已退出登录', 'info');
+}
+
+// 生成一次性授权链接，让另一台设备免密码登录管理后台。
+async function showAuthLinkModal() {
+    showLoading('正在生成授权链接...');
+
+    try {
+        const response = await authFetch('/admin/auth-link', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.success || typeof result.url !== 'string' || !result.url) {
+            throw new Error(result.message || '生成授权链接失败');
+        }
+
+        const expiresIn = Number(result.expiresIn);
+        const expiryText = Number.isFinite(expiresIn) && expiresIn > 0
+            ? `${Math.ceil(expiresIn / 60)} 分钟`
+            : '短时间';
+        const safeUrl = escapeHtml(result.url);
+        const modal = document.createElement('div');
+        modal.className = 'modal form-modal auth-link-modal';
+        modal.innerHTML = `
+            <div class="modal-content">
+                <div class="modal-title">↗ 跨设备授权登录</div>
+                <div class="auth-link-note">在另一台设备打开下面的链接，即可直接登录管理后台，无需输入登录密码。</div>
+                <div class="auth-link-expiry">◷ 有效期 ${escapeHtml(expiryText)}，仅可使用一次</div>
+                <div class="auth-link-input-row">
+                    <input type="text" class="auth-link-input" value="${safeUrl}" readonly aria-label="跨设备授权链接">
+                    <button type="button" class="btn btn-info btn-sm auth-link-copy-btn">▧ 复制</button>
+                </div>
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-secondary auth-link-close-btn">关闭</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+
+        const close = () => modal.remove();
+        modal.addEventListener('click', event => {
+            if (event.target === modal) close();
+        });
+        modal.querySelector('.auth-link-close-btn').addEventListener('click', close);
+
+        const linkInput = modal.querySelector('.auth-link-input');
+        modal.querySelector('.auth-link-copy-btn').addEventListener('click', async event => {
+            const button = event.currentTarget;
+            try {
+                if (navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(result.url);
+                } else {
+                    linkInput.focus();
+                    linkInput.select();
+                    if (!document.execCommand('copy')) throw new Error('copy failed');
+                }
+                button.textContent = '✓ 已复制';
+                showToast('授权链接已复制', 'success');
+                setTimeout(() => {
+                    if (button.isConnected) button.textContent = '▧ 复制';
+                }, 1800);
+            } catch (error) {
+                linkInput.focus();
+                linkInput.select();
+                showToast('复制失败，请手动复制链接', 'warning');
+            }
+        });
+    } catch (error) {
+        if (error.message !== 'Unauthorized') {
+            showToast(`生成授权链接失败: ${error.message}`, 'error');
+        }
+    } finally {
+        hideLoading();
+    }
 }
 
 function getOAuthUrl() {
@@ -91,21 +166,21 @@ function showOAuthModal() {
     modal.className = 'modal form-modal';
     modal.innerHTML = `
         <div class="modal-content">
-            <div class="modal-title">🔐 OAuth授权登录</div>
+            <div class="modal-title">◉ OAuth授权登录</div>
             <div class="oauth-steps">
-                <p><strong>📝 授权流程：</strong></p>
-                <p>1️⃣ 点击下方按钮打开Google授权页面</p>
-                <p>2️⃣ 完成授权后，复制浏览器地址栏的完整URL</p>
-                <p>3️⃣ 粘贴URL到下方输入框并提交</p>
+                <p><strong>✎ 授权流程：</strong></p>
+                <p>1. 点击下方按钮打开 Google 授权页面</p>
+                <p>2. 完成授权后，复制浏览器地址栏的完整 URL</p>
+                <p>3. 粘贴 URL 到下方输入框并提交</p>
             </div>
             <div style="display: flex; gap: 8px; margin-bottom: 12px;">
-                <button type="button" onclick="openOAuthWindow()" class="btn btn-success" style="flex: 1;">🔐 打开授权页面</button>
-                <button type="button" onclick="copyOAuthUrl()" class="btn btn-info" style="flex: 1;">📋 复制授权链接</button>
+                <button type="button" onclick="openOAuthWindow()" class="btn btn-success" style="flex: 1;">◉ 打开授权页面</button>
+                <button type="button" onclick="copyOAuthUrl()" class="btn btn-info" style="flex: 1;">▧ 复制授权链接</button>
             </div>
             <input type="text" id="modalCallbackUrl" placeholder="粘贴完整的回调URL (http://localhost:xxxxx/oauth-callback?code=...)">
             <div class="modal-actions">
                 <button class="btn btn-secondary" onclick="this.closest('.modal').remove()">取消</button>
-                <button class="btn btn-success" onclick="processOAuthCallbackModal()">✅ 提交</button>
+                <button class="btn btn-success" onclick="processOAuthCallbackModal()">✓ 提交</button>
             </div>
         </div>
     `;

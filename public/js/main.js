@@ -3,7 +3,6 @@
 // 页面加载时初始化
 initFontSize();
 initSensitiveInfo();
-initFilterState(); // 恢复筛选状态
 
 // 检查登录状态并初始化
 (async function initApp() {
@@ -17,18 +16,7 @@ initFilterState(); // 恢复筛选状态
         
         if (loggedIn) {
             showMainContent();
-            // 恢复Tab状态，switchTab 内部会根据 tab 类型加载对应数据
-            const savedTab = localStorage.getItem('currentTab');
-            if (savedTab === 'settings') {
-                switchTab('settings', false);
-            } else if (savedTab === 'logs') {
-                switchTab('logs', false);
-            } else if (savedTab === 'geminicli') {
-                switchTab('geminicli', false);
-            } else {
-                // 默认显示 tokens 页面
-                switchTab('tokens', false);
-            }
+            switchTab('tokens');
         }
     } catch (e) {
         // 验证失败也要切换状态，显示登录框
@@ -43,7 +31,6 @@ document.getElementById('login').addEventListener('submit', async (e) => {
     const btn = e.target.querySelector('button[type="submit"]');
     if (btn.disabled) return;
     
-    const username = document.getElementById('username').value;
     const password = document.getElementById('password').value;
     
     btn.disabled = true;
@@ -56,7 +43,7 @@ document.getElementById('login').addEventListener('submit', async (e) => {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'include',
-            body: JSON.stringify({ username, password })
+            body: JSON.stringify({ password })
         });
         
         const data = await response.json();
@@ -65,9 +52,8 @@ document.getElementById('login').addEventListener('submit', async (e) => {
             showToast('登录成功', 'success');
             showMainContent();
             loadTokens();
-            loadConfig();
         } else {
-            showToast(data.message || '用户名或密码错误', 'error');
+            showToast(data.message || '密码错误', 'error');
         }
     } catch (error) {
         showToast('登录失败: ' + error.message, 'error');
@@ -77,6 +63,3 @@ document.getElementById('login').addEventListener('submit', async (e) => {
         btn.textContent = originalText;
     }
 });
-
-// 配置表单提交
-document.getElementById('configForm').addEventListener('submit', saveConfig);

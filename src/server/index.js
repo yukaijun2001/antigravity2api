@@ -12,18 +12,13 @@ import logger from '../utils/logger.js';
 import logWsServer from '../utils/logWsServer.js';
 import config, { checkAndUpdateVersion } from '../config/config.js';
 import memoryManager from '../utils/memoryManager.js';
-import { getPublicDir, getRelativePath } from '../utils/paths.js';
+import { getPublicDir } from '../utils/paths.js';
 import { errorHandler } from '../utils/errors.js';
-import { getChunkPoolSize, clearChunkPool } from './stream.js';
+import { clearChunkPool } from './stream.js';
 import ipBlockManager from '../utils/ipBlockManager.js';
 
 // 路由模块
 import adminRouter from '../routes/admin.js';
-import sdRouter from '../routes/sd.js';
-import openaiRouter from '../routes/openai.js';
-import geminiRouter from '../routes/gemini.js';
-import claudeRouter from '../routes/claude.js';
-import cliRouter from '../routes/cli.js';
 
 const publicDir = getPublicDir();
 
@@ -64,19 +59,10 @@ app.use(express.json({ limit: config.security.maxRequestSize }));
 app.use('/images', express.static(path.join(publicDir, 'images')));
 app.use(express.static(publicDir));
 
-// 管理路由
-app.use('/admin', adminRouter);
-
-// 使用统一错误处理中间件
-app.use(errorHandler);
-
 // ==================== 请求日志中间件 ====================
 app.use((req, res, next) => {
   const ignorePaths = [
-    '/images', '/favicon.ico', '/.well-known',
-    '/sdapi/v1/options', '/sdapi/v1/samplers', '/sdapi/v1/schedulers',
-    '/sdapi/v1/upscalers', '/sdapi/v1/latent-upscale-modes',
-    '/sdapi/v1/sd-vae', '/sdapi/v1/sd-modules'
+    '/images', '/favicon.ico', '/.well-known'
   ];
   // 提前获取完整路径，避免在路由处理后 req.path 被修改为相对路径
   const fullPath = req.originalUrl.split('?')[0];
@@ -89,65 +75,8 @@ app.use((req, res, next) => {
   next();
 });
 
-// SD API 路由
-app.use('/sdapi/v1', sdRouter);
-
-// ==================== API Key 验证中间件 ====================
-app.use((req, res, next) => {
-  if (req.path.startsWith('/v1/') || req.path.startsWith('/cli/v1/')) {
-    const apiKey = config.security?.apiKey;
-    if (apiKey) {
-      const authHeader = req.headers.authorization || req.headers['x-api-key'];
-      const providedKey = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : authHeader;
-      if (providedKey !== apiKey) {
-        ipBlockManager.recordViolation(req.ip, 'auth_fail');
-        logger.warn(`API Key 验证失败: ${req.method} ${req.path} (提供的Key: ${providedKey ? providedKey.substring(0, 10) + '...' : '无'})`);
-        return res.status(401).json({ error: 'Invalid API Key' });
-      }
-    }
-  } else if (req.path.startsWith('/v1beta/')) {
-    const apiKey = config.security?.apiKey;
-    if (apiKey) {
-      const providedKey = req.query.key || req.headers['x-goog-api-key'];
-      if (providedKey !== apiKey) {
-        ipBlockManager.recordViolation(req.ip, 'auth_fail');
-        logger.warn(`API Key 验证失败: ${req.method} ${req.path} (提供的Key: ${providedKey ? providedKey.substring(0, 10) + '...' : '无'})`);
-        return res.status(401).json({ error: 'Invalid API Key' });
-      }
-    }
-  }
-  next();
-});
-
-// ==================== API 路由 ====================
-
-// OpenAI 兼容 API
-app.use('/v1', openaiRouter);
-
-// Gemini 兼容 API
-app.use('/v1beta', geminiRouter);
-
-// Claude 兼容 API（/v1/messages 由 claudeRouter 处理）
-app.use('/v1', claudeRouter);
-
-// Gemini CLI 兼容 API
-app.use('/cli', cliRouter);
-
-// ==================== 系统端点 ====================
-
-// 内存监控端点
-app.get('/v1/memory', (req, res) => {
-  const usage = process.memoryUsage();
-  res.json({
-    heapUsed: usage.heapUsed,
-    heapTotal: usage.heapTotal,
-    rss: usage.rss,
-    external: usage.external,
-    arrayBuffers: usage.arrayBuffers,
-    poolSizes: memoryManager.getPoolSizes(),
-    chunkPoolSize: getChunkPoolSize()
-  });
-});
+// 管理路由（仅保留登录/授权、Refresh Token 管理与账号模型测试）
+app.use('/admin', adminRouter);
 
 // 健康检查端点
 app.get('/health', (req, res) => {
@@ -157,33 +86,14 @@ app.get('/health', (req, res) => {
 // 404 处理 (未匹配到任何路由)
 app.use((req, res, next) => {
   // 白名单路径：这些路径的 404 不触发 IP 封禁
-  // 包含客户端（如 Claude Code）可能请求但我们未实现的端点
   const whitelistPaths = [
     '/favicon.ico',
     '/robots.txt',
-    '/.well-known',
-    // 管理后台和日志
-    '/ws/logs',
-    // Claude API 相关端点
-    '/api/event_logging',
-    '/v1/complete',
-    '/v1/models',
-    // OpenAI API 相关端点
-    '/v1/files',
-    '/v1/fine-tunes',
-    '/v1/fine_tuning',
-    '/v1/assistants',
-    '/v1/threads',
-    '/v1/batches',
-    '/v1/uploads',
-    '/v1/organization',
-    '/v1/usage',
-    // Gemini API 相关端点
-    '/v1beta/models'
+    '/.well-known'
   ];
 
-  const path = req.path;
-  const isWhitelisted = whitelistPaths.some(p => path === p || path.startsWith(p + '/'));
+  const reqPath = req.path;
+  const isWhitelisted = whitelistPaths.some(p => reqPath === p || reqPath.startsWith(p + '/'));
 
   if (isWhitelisted) {
     return res.status(404).json({ error: 'Not Found' });
@@ -193,6 +103,9 @@ app.use((req, res, next) => {
   res.status(404).json({ error: 'Not Found' });
 });
 
+// 使用统一错误处理中间件
+app.use(errorHandler);
+
 // ==================== 服务器启动 ====================
 const server = app.listen(config.server.port, config.server.host, () => {
   logger.info(`服务器已启动: ${config.server.host}:${config.server.port}`);
@@ -200,14 +113,12 @@ const server = app.listen(config.server.port, config.server.host, () => {
   // 启动时检查版本更新
   checkAndUpdateVersion();
 
-  // 初始化 WebSocket 日志服务
-  logWsServer.initialize(server);
+  // 仅保留本地文件日志配置，不对外暴露 /ws/logs
   logWsServer.updateConfig({
     logMaxSizeMB: config.log?.maxSizeMB,
     logMaxFiles: config.log?.maxFiles,
     logMaxMemory: config.log?.maxMemory
   });
-  logger.info('WebSocket 日志服务已启动: /ws/logs');
 });
 
 server.on('error', (error) => {
@@ -239,9 +150,9 @@ const shutdown = () => {
   clearChunkPool();
   logger.info('已清理对象池');
 
-  // 关闭 WebSocket 日志服务
+  // 刷新本地日志缓冲
   logWsServer.close();
-  logger.info('已关闭 WebSocket 日志服务');
+  logger.info('已刷新本地日志缓冲');
 
   server.close(() => {
     logger.info('服务器已关闭');

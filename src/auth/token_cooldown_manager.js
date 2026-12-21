@@ -233,6 +233,14 @@ class TokenCooldownManager {
   }
 
   /**
+   * 清空所有账号的模型系列冷却状态。
+   */
+  clearAll() {
+    this.cooldowns.clear();
+    this.saveToFile();
+  }
+
+  /**
    * 获取所有冷却状态（用于管理界面显示）
    * @returns {Object} 所有冷却状态
    */
